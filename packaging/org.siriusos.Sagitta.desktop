@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Sagitta
+GenericName=Text Editor
+Comment=Native text editor for Sirius OS
+Exec=sagitta %U
+Icon=org.siriusos.Sagitta
+Terminal=false
+StartupNotify=true
+StartupWMClass=org.siriusos.Sagitta
+Categories=Utility;TextEditor;GTK;
+MimeType=text/plain;text/markdown;text/x-rust;text/x-csrc;text/x-chdr;text/x-python;application/json;application/xml;text/xml;text/html;text/css;text/javascript;application/x-shellscript;
+Keywords=text;editor;code;markdown;notes;syntax;

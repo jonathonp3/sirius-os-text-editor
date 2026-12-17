@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.siriusos.Sagitta</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Sagitta</name>
+  <summary>Native text editor for Sirius OS</summary>
+  <developer id="org.siriusos">
+    <name>Sirius OS</name>
+  </developer>
+  <description>
+    <p>Sagitta is the native text editor for Sirius OS. It is a Rust GTK4 and libadwaita application with GtkSourceView syntax highlighting, tabs, find and replace, spell checking, and persistent editor settings.</p>
+  </description>
+  <launchable type="desktop-id">org.siriusos.Sagitta.desktop</launchable>
+  <provides>
+    <binary>sagitta</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+    <category>TextEditor</category>
+  </categories>
+  <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
+  <releases>
+    <release version="0.1.0" date="2026-12-18">
+      <description><p>Initial release with tabs, find and replace, settings, themes, GtkSourceView syntax highlighting, and libspelling spell checking.</p></description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

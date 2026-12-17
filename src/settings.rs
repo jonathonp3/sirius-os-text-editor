@@ -1,0 +1,108 @@
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme: String,
+    pub font: String,
+    pub font_size: u32,
+    pub wrap: bool,
+    pub line_numbers: bool,
+    pub tab_width: u32,
+    pub spellcheck: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: "system".to_string(),
+            font: "Monospace".to_string(),
+            font_size: 14,
+            wrap: true,
+            line_numbers: true,
+            tab_width: 4,
+            spellcheck: true,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        let Some(path) = config_path() else {
+            return Self::default();
+        };
+        let Ok(text) = fs::read_to_string(path) else {
+            return Self::default();
+        };
+        serde_json::from_str(&text).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let Some(path) = config_path() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(path, text + "\n");
+        }
+    }
+}
+
+fn config_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(base.join("sagitta").join("settings.json"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_sensible() {
+        let settings = Settings::default();
+        assert_eq!(settings.theme, "system");
+        assert_eq!(settings.font, "Monospace");
+        assert_eq!(settings.font_size, 14);
+        assert!(settings.wrap);
+        assert!(settings.line_numbers);
+        assert_eq!(settings.tab_width, 4);
+        assert!(settings.spellcheck);
+    }
+
+    #[test]
+    fn round_trips() {
+        let settings = Settings {
+            theme: "dark".to_string(),
+            font: "Iosevka".to_string(),
+            font_size: 16,
+            wrap: false,
+            line_numbers: false,
+            tab_width: 2,
+            spellcheck: false,
+        };
+        let text = serde_json::to_string(&settings).unwrap();
+        let parsed: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.theme, settings.theme);
+        assert_eq!(parsed.font, settings.font);
+        assert_eq!(parsed.font_size, settings.font_size);
+        assert_eq!(parsed.wrap, settings.wrap);
+        assert_eq!(parsed.line_numbers, settings.line_numbers);
+        assert_eq!(parsed.tab_width, settings.tab_width);
+        assert_eq!(parsed.spellcheck, settings.spellcheck);
+    }
+
+    #[test]
+    fn missing_fields_fall_back_to_defaults() {
+        let parsed: Settings = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert_eq!(parsed.theme, "light");
+        assert_eq!(parsed.font_size, Settings::default().font_size);
+        assert_eq!(parsed.tab_width, Settings::default().tab_width);
+    }
+}

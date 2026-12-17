@@ -1,3 +1,5 @@
+mod settings;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -9,6 +11,8 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use sourceview5 as gsv;
 use sourceview5::prelude::*;
+
+use crate::settings::Settings;
 
 thread_local! {
     static CURRENT_EDITOR: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
@@ -30,7 +34,7 @@ fn main() -> gtk::glib::ExitCode {
     });
     application.connect_open(|application, files, _| {
         let editor = ensure_editor(application);
-        if let Some(path) = files.iter().filter_map(|file| file.path()).next() {
+        for path in files.iter().filter_map(|file| file.path()) {
             editor.open_path(&path);
         }
         editor.window.present();
@@ -49,157 +53,1046 @@ fn ensure_editor(application: &adw::Application) -> Rc<Editor> {
         return editor;
     }
 
-    let editor = build_editor(application);
+    let editor = Editor::new(application);
     CURRENT_EDITOR.with(|slot| *slot.borrow_mut() = Some(editor.clone()));
     editor
 }
 
-fn build_editor(application: &adw::Application) -> Rc<Editor> {
-    let window = adw::ApplicationWindow::builder()
-        .application(application)
-        .title("Sagitta")
-        .default_width(1100)
-        .default_height(760)
-        .build();
+struct Document {
+    path: RefCell<Option<PathBuf>>,
+    buffer: gsv::Buffer,
+    view: gsv::View,
+    page: gtk::ScrolledWindow,
+    tab_label: gtk::Label,
+    search_context: RefCell<Option<gsv::SearchContext>>,
+    spell_checker: libspelling::Checker,
+    spell_adapter: libspelling::TextBufferAdapter,
+}
 
-    let header = adw::HeaderBar::new();
-    let title = gtk::Label::new(Some("Untitled — Sagitta"));
-    title.add_css_class("title");
-    header.set_title_widget(Some(&title));
+struct Editor {
+    window: adw::ApplicationWindow,
+    header_title: gtk::Label,
+    notebook: gtk::Notebook,
+    status: gtk::Label,
+    documents: RefCell<Vec<Rc<Document>>>,
+    settings: RefCell<Settings>,
+    settings_window: RefCell<Option<adw::Window>>,
+    css_provider: gtk::CssProvider,
+    search_settings: gsv::SearchSettings,
+    find_revealer: gtk::Revealer,
+    find_entry: gtk::SearchEntry,
+    replace_entry: gtk::Entry,
+    replace_row: gtk::Box,
+    find_status: gtk::Label,
+}
 
-    let new_button = gtk::Button::from_icon_name("document-new-symbolic");
-    new_button.set_tooltip_text(Some("New document"));
-    let open_button = gtk::Button::from_icon_name("document-open-symbolic");
-    open_button.set_tooltip_text(Some("Open"));
-    let save_button = gtk::Button::from_icon_name("document-save-symbolic");
-    save_button.set_tooltip_text(Some("Save"));
+impl Editor {
+    fn new(application: &adw::Application) -> Rc<Self> {
+        let settings = Settings::load();
 
-    header.pack_start(&new_button);
-    header.pack_start(&open_button);
-    header.pack_end(&save_button);
+        let window = adw::ApplicationWindow::builder()
+            .application(application)
+            .title("Sagitta")
+            .default_width(1100)
+            .default_height(760)
+            .build();
 
-    let buffer = gsv::Buffer::new(None);
-    buffer.set_highlight_syntax(true);
-    buffer.set_highlight_matching_brackets(true);
-    if let Some(scheme) = gsv::StyleSchemeManager::default().scheme("Adwaita") {
-        buffer.set_style_scheme(Some(&scheme));
+        let header = adw::HeaderBar::new();
+        let header_title = gtk::Label::new(Some("Untitled — Sagitta"));
+        header_title.add_css_class("title");
+        header.set_title_widget(Some(&header_title));
+
+        let new_button = gtk::Button::from_icon_name("document-new-symbolic");
+        new_button.set_tooltip_text(Some("New document"));
+        let open_button = gtk::Button::from_icon_name("document-open-symbolic");
+        open_button.set_tooltip_text(Some("Open"));
+        let save_button = gtk::Button::from_icon_name("document-save-symbolic");
+        save_button.set_tooltip_text(Some("Save"));
+        header.pack_start(&new_button);
+        header.pack_start(&open_button);
+        header.pack_end(&save_button);
+
+        let menu = gio::Menu::new();
+        menu.append(Some("Find"), Some("win.find"));
+        menu.append(Some("Replace"), Some("win.replace"));
+        menu.append(Some("Settings"), Some("win.settings"));
+        menu.append(Some("About Sagitta"), Some("win.about"));
+        let menu_button = gtk::MenuButton::new();
+        menu_button.set_icon_name("open-menu-symbolic");
+        menu_button.set_tooltip_text(Some("Menu"));
+        menu_button.set_menu_model(Some(&menu));
+        header.pack_end(&menu_button);
+
+        let search_settings = gsv::SearchSettings::new();
+        search_settings.set_wrap_around(true);
+        let find_revealer = gtk::Revealer::new();
+        find_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+        find_revealer.set_reveal_child(false);
+
+        let find_entry = gtk::SearchEntry::new();
+        find_entry.set_placeholder_text(Some("Find"));
+        find_entry.set_hexpand(true);
+        let case_button = gtk::ToggleButton::with_label("Aa");
+        case_button.set_tooltip_text(Some("Match case"));
+        let regex_button = gtk::ToggleButton::with_label(".*");
+        regex_button.set_tooltip_text(Some("Regular expression"));
+        let previous_button = gtk::Button::from_icon_name("go-up-symbolic");
+        previous_button.set_tooltip_text(Some("Previous match"));
+        let next_button = gtk::Button::from_icon_name("go-down-symbolic");
+        next_button.set_tooltip_text(Some("Next match"));
+        let find_status = gtk::Label::new(None);
+        find_status.add_css_class("dim-label");
+        let close_find_button = gtk::Button::from_icon_name("window-close-symbolic");
+        close_find_button.set_tooltip_text(Some("Close find bar"));
+
+        let find_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        find_row.set_margin_top(6);
+        find_row.set_margin_bottom(4);
+        find_row.set_margin_start(10);
+        find_row.set_margin_end(10);
+        find_row.append(&find_entry);
+        find_row.append(&case_button);
+        find_row.append(&regex_button);
+        find_row.append(&previous_button);
+        find_row.append(&next_button);
+        find_row.append(&find_status);
+        find_row.append(&close_find_button);
+
+        let replace_entry = gtk::Entry::new();
+        replace_entry.set_placeholder_text(Some("Replace with…"));
+        replace_entry.set_hexpand(true);
+        let replace_button = gtk::Button::with_label("Replace");
+        let replace_all_button = gtk::Button::with_label("Replace all");
+        let replace_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        replace_row.set_margin_bottom(8);
+        replace_row.set_margin_start(10);
+        replace_row.set_margin_end(10);
+        replace_row.append(&replace_entry);
+        replace_row.append(&replace_button);
+        replace_row.append(&replace_all_button);
+        replace_row.set_visible(false);
+
+        let find_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        find_content.append(&find_row);
+        find_content.append(&replace_row);
+        find_revealer.set_child(Some(&find_content));
+
+        let notebook = gtk::Notebook::new();
+        notebook.set_scrollable(true);
+        notebook.set_hexpand(true);
+        notebook.set_vexpand(true);
+
+        let status = gtk::Label::new(Some("Ready"));
+        status.set_xalign(0.0);
+        status.set_margin_top(4);
+        status.set_margin_bottom(6);
+        status.set_margin_start(12);
+        status.set_margin_end(12);
+        status.add_css_class("dim-label");
+
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&find_revealer);
+        content.append(&notebook);
+        content.append(&status);
+
+        let toolbar = adw::ToolbarView::new();
+        toolbar.add_top_bar(&header);
+        toolbar.set_content(Some(&content));
+        window.set_content(Some(&toolbar));
+
+        let css_provider = gtk::CssProvider::new();
+        if let Some(display) = gtk::gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &css_provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+
+        let editor = Rc::new(Self {
+            window: window.clone(),
+            header_title,
+            notebook,
+            status,
+            documents: RefCell::new(Vec::new()),
+            settings: RefCell::new(settings),
+            settings_window: RefCell::new(None),
+            css_provider,
+            search_settings,
+            find_revealer,
+            find_entry,
+            replace_entry,
+            replace_row,
+            find_status,
+        });
+
+        let weak = Rc::downgrade(&editor);
+        new_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.new_document();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        open_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.open_dialog();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        save_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.save_current();
+            }
+        });
+
+        let weak = Rc::downgrade(&editor);
+        editor.notebook.connect_switch_page(move |_, _, _| {
+            if let Some(editor) = weak.upgrade() {
+                editor.refresh_current();
+            }
+        });
+
+        let weak = Rc::downgrade(&editor);
+        editor.find_entry.connect_search_changed(move |entry| {
+            if let Some(editor) = weak.upgrade() {
+                let query = entry.text();
+                editor.search_settings.set_search_text(Some(query.as_str()));
+                if query.is_empty() {
+                    editor.find_status.set_text("");
+                } else {
+                    editor.find_next(false);
+                }
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        editor.find_entry.connect_activate(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.find_next(false);
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        editor.find_entry.connect_stop_search(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.hide_find();
+            }
+        });
+
+        let weak = Rc::downgrade(&editor);
+        case_button.connect_toggled(move |button| {
+            if let Some(editor) = weak.upgrade() {
+                editor
+                    .search_settings
+                    .set_case_sensitive(button.is_active());
+                editor.find_next(false);
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        regex_button.connect_toggled(move |button| {
+            if let Some(editor) = weak.upgrade() {
+                editor.search_settings.set_regex_enabled(button.is_active());
+                editor.find_next(false);
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        previous_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.find_next(true);
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        next_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.find_next(false);
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        close_find_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.hide_find();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        replace_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.replace_next();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        replace_all_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.replace_all();
+            }
+        });
+
+        let weak = Rc::downgrade(&editor);
+        add_window_action(application, &window, "new", &["<Control>n"], move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.new_document();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        add_window_action(application, &window, "open", &["<Control>o"], move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.open_dialog();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        add_window_action(application, &window, "save", &["<Control>s"], move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.save_current();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        add_window_action(
+            application,
+            &window,
+            "save-as",
+            &["<Control><Shift>s"],
+            move || {
+                if let Some(editor) = weak.upgrade() {
+                    editor.save_current_as();
+                }
+            },
+        );
+        let weak = Rc::downgrade(&editor);
+        add_window_action(
+            application,
+            &window,
+            "close-tab",
+            &["<Control>w"],
+            move || {
+                if let Some(editor) = weak.upgrade() {
+                    editor.close_current_tab();
+                }
+            },
+        );
+        let weak = Rc::downgrade(&editor);
+        add_window_action(application, &window, "find", &["<Control>f"], move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.show_find(false);
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        add_window_action(
+            application,
+            &window,
+            "replace",
+            &["<Control>h"],
+            move || {
+                if let Some(editor) = weak.upgrade() {
+                    editor.show_find(true);
+                }
+            },
+        );
+        let weak = Rc::downgrade(&editor);
+        add_window_action(
+            application,
+            &window,
+            "settings",
+            &["<Control>comma"],
+            move || {
+                if let Some(editor) = weak.upgrade() {
+                    editor.open_settings();
+                }
+            },
+        );
+        let weak = Rc::downgrade(&editor);
+        add_window_action(application, &window, "about", &[], move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.show_about();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        add_window_action(application, &window, "quit", &["<Control>q"], move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.window.close();
+            }
+        });
+
+        editor.apply_settings();
+        let document = editor.add_document(None);
+        editor
+            .notebook
+            .set_current_page(editor.notebook.page_num(&document.page));
+        editor.refresh_current();
+        document.view.grab_focus();
+        editor
     }
 
-    let view = gsv::View::new();
-    view.set_buffer(Some(&buffer));
-    view.set_monospace(true);
-    view.set_wrap_mode(gtk::WrapMode::WordChar);
-    view.set_tab_width(4);
-    view.set_auto_indent(true);
-    view.set_insert_spaces_instead_of_tabs(true);
-    view.set_highlight_current_line(true);
-    view.set_show_line_numbers(true);
-    view.set_hexpand(true);
-    view.set_vexpand(true);
+    fn current_document(&self) -> Option<Rc<Document>> {
+        let index = self.notebook.current_page()? as usize;
+        self.documents.borrow().get(index).cloned()
+    }
 
-    let spell_checker = libspelling::Checker::default();
-    if spell_checker.language().is_none() {
-        let provider = libspelling::Provider::default();
-        for code in ["en_AU", "en_GB", "en_US", "en"] {
-            if provider.supports_language(code) {
-                spell_checker.set_language(code);
-                break;
+    fn add_document(self: &Rc<Self>, path: Option<&Path>) -> Rc<Document> {
+        let buffer = gsv::Buffer::new(None);
+        buffer.set_highlight_syntax(true);
+        buffer.set_highlight_matching_brackets(true);
+        if let Some(scheme) = gsv::StyleSchemeManager::default().scheme("Adwaita") {
+            buffer.set_style_scheme(Some(&scheme));
+        }
+
+        let view = gsv::View::new();
+        view.set_buffer(Some(&buffer));
+        view.set_monospace(true);
+        view.add_css_class("sagitta-editor");
+        view.set_hexpand(true);
+        view.set_vexpand(true);
+
+        let spell_checker = libspelling::Checker::default();
+        if spell_checker.language().is_none() {
+            let provider = libspelling::Provider::default();
+            for code in ["en_AU", "en_GB", "en_US", "en"] {
+                if provider.supports_language(code) {
+                    spell_checker.set_language(code);
+                    break;
+                }
+            }
+        }
+        let spell_adapter = libspelling::TextBufferAdapter::new(&buffer, &spell_checker);
+        spell_adapter.invalidate_all();
+        view.set_extra_menu(Some(&spell_adapter.menu_model()));
+        view.insert_action_group("spelling", Some(&spell_adapter));
+
+        let page = gtk::ScrolledWindow::builder()
+            .child(&view)
+            .hexpand(true)
+            .vexpand(true)
+            .build();
+
+        let tab_label = gtk::Label::new(Some("Untitled"));
+        tab_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        tab_label.set_width_chars(18);
+        let close_button = gtk::Button::from_icon_name("window-close-symbolic");
+        close_button.add_css_class("flat");
+        close_button.set_valign(gtk::Align::Center);
+        close_button.set_tooltip_text(Some("Close tab"));
+        let tab_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        tab_box.append(&tab_label);
+        tab_box.append(&close_button);
+
+        let page_index = self.notebook.append_page(&page, Some(&tab_box));
+        let document = Rc::new(Document {
+            path: RefCell::new(path.map(Path::to_path_buf)),
+            buffer,
+            view,
+            page,
+            tab_label,
+            search_context: RefCell::new(None),
+            spell_checker,
+            spell_adapter,
+        });
+        self.documents.borrow_mut().push(document.clone());
+        self.apply_document_settings(&document);
+
+        let weak = Rc::downgrade(self);
+        document.buffer.connect_modified_changed(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.refresh_titles();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        let page_for_close = document.page.clone();
+        close_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.request_close_page(&page_for_close);
+            }
+        });
+
+        self.notebook.set_current_page(Some(page_index));
+        if let Some(path) = path {
+            self.load_document(&document, path);
+        } else {
+            self.refresh_titles();
+        }
+        document.view.grab_focus();
+        document
+    }
+
+    fn apply_document_settings(&self, document: &Document) {
+        let settings = self.settings.borrow().clone();
+        document.view.set_wrap_mode(if settings.wrap {
+            gtk::WrapMode::WordChar
+        } else {
+            gtk::WrapMode::None
+        });
+        document.view.set_show_line_numbers(settings.line_numbers);
+        document.view.set_tab_width(settings.tab_width.max(1));
+        document
+            .spell_adapter
+            .set_enabled(settings.spellcheck && document.spell_checker.language().is_some());
+        document.spell_adapter.invalidate_all();
+    }
+
+    fn apply_settings(&self) {
+        let settings = self.settings.borrow().clone();
+        let scheme = match settings.theme.as_str() {
+            "light" => adw::ColorScheme::ForceLight,
+            "dark" => adw::ColorScheme::ForceDark,
+            _ => adw::ColorScheme::Default,
+        };
+        adw::StyleManager::default().set_color_scheme(scheme);
+
+        let font = settings.font.replace('\\', "\\\\").replace('"', "\\\"");
+        let css = format!(
+            "textview.sagitta-editor {{ font-family: \"{font}\"; font-size: {}pt; }}",
+            settings.font_size.max(1)
+        );
+        self.css_provider.load_from_string(&css);
+
+        for document in self.documents.borrow().iter() {
+            self.apply_document_settings(document);
+        }
+    }
+
+    fn save_settings(&self) {
+        self.settings.borrow().save();
+    }
+
+    fn refresh_titles(&self) {
+        for document in self.documents.borrow().iter() {
+            let name = document_name(document);
+            let marker = if document.buffer.is_modified() {
+                "*"
+            } else {
+                ""
+            };
+            document.tab_label.set_text(&format!("{name}{marker}"));
+        }
+        self.refresh_current();
+    }
+
+    fn refresh_current(&self) {
+        let Some(document) = self.current_document() else {
+            self.header_title.set_text("Sagitta");
+            self.window.set_title(Some("Sagitta"));
+            self.status.set_text("No document");
+            return;
+        };
+        let name = document_name(&document);
+        let marker = if document.buffer.is_modified() {
+            "*"
+        } else {
+            ""
+        };
+        let title = format!("{name}{marker} — Sagitta");
+        self.header_title.set_text(&title);
+        self.window.set_title(Some(&title));
+        let status = document
+            .path
+            .borrow()
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "Untitled".to_string());
+        self.status.set_text(&status);
+    }
+
+    fn new_document(self: &Rc<Self>) {
+        self.add_document(None);
+    }
+
+    fn open_dialog(self: &Rc<Self>) {
+        let dialog = gtk::FileDialog::new();
+        dialog.set_title("Open document");
+        dialog.set_modal(true);
+        if let Some(parent) = self.current_document().and_then(|document| {
+            document
+                .path
+                .borrow()
+                .as_ref()
+                .and_then(|path| path.parent())
+                .map(Path::to_path_buf)
+        }) {
+            dialog.set_initial_folder(Some(&gio::File::for_path(parent)));
+        }
+        let weak = Rc::downgrade(self);
+        dialog.open(Some(&self.window), gio::Cancellable::NONE, move |result| {
+            let Ok(file) = result else {
+                return;
+            };
+            let Some(path) = file.path() else {
+                return;
+            };
+            if let Some(editor) = weak.upgrade() {
+                editor.open_path(&path);
+            }
+        });
+    }
+
+    fn open_path(self: &Rc<Self>, path: &Path) {
+        if let Some(document) = self.current_document() {
+            if self.is_pristine(&document) {
+                self.load_document(&document, path);
+                return;
+            }
+        }
+        self.add_document(Some(path));
+    }
+
+    fn is_pristine(&self, document: &Document) -> bool {
+        document.path.borrow().is_none()
+            && !document.buffer.is_modified()
+            && document.buffer.char_count() == 0
+    }
+
+    fn load_document(&self, document: &Document, path: &Path) {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                document.buffer.set_text(&text);
+                document.buffer.set_language(
+                    gsv::LanguageManager::default()
+                        .guess_language(Some(path.to_string_lossy().as_ref()), None)
+                        .as_ref(),
+                );
+                *document.path.borrow_mut() = Some(path.to_path_buf());
+                document.buffer.set_modified(false);
+                document.buffer.place_cursor(&document.buffer.start_iter());
+                document.search_context.borrow_mut().take();
+                self.refresh_titles();
+            }
+            Err(error) => {
+                self.show_error(
+                    "Could not open file",
+                    &format!("{}: {error}", path.display()),
+                );
             }
         }
     }
-    let spell_adapter = libspelling::TextBufferAdapter::new(&buffer, &spell_checker);
-    spell_adapter.set_enabled(spell_checker.language().is_some());
-    spell_adapter.invalidate_all();
-    view.set_extra_menu(Some(&spell_adapter.menu_model()));
-    view.insert_action_group("spelling", Some(&spell_adapter));
 
-    let scrolled = gtk::ScrolledWindow::builder()
-        .child(&view)
-        .hexpand(true)
-        .vexpand(true)
-        .build();
+    fn save_current(self: &Rc<Self>) {
+        if let Some(document) = self.current_document() {
+            self.save_document(&document);
+        }
+    }
 
-    let status = gtk::Label::new(Some("Ready"));
-    status.set_xalign(0.0);
-    status.set_margin_top(4);
-    status.set_margin_bottom(6);
-    status.set_margin_start(12);
-    status.set_margin_end(12);
-    status.add_css_class("dim-label");
+    fn save_current_as(self: &Rc<Self>) {
+        if let Some(document) = self.current_document() {
+            self.save_dialog(&document);
+        }
+    }
 
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.append(&scrolled);
-    content.append(&status);
+    fn save_document(self: &Rc<Self>, document: &Rc<Document>) {
+        let existing = document.path.borrow().clone();
+        if let Some(path) = existing {
+            self.write_document(document, &path);
+        } else {
+            self.save_dialog(document);
+        }
+    }
 
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&content));
-    window.set_content(Some(&toolbar));
-
-    let editor = Rc::new(Editor {
-        window: window.clone(),
-        title,
-        buffer,
-        status,
-        path: RefCell::new(None),
-        _spell_checker: spell_checker,
-        _spell_adapter: spell_adapter,
-    });
-
-    let modified_editor = editor.clone();
-    editor
-        .buffer
-        .connect_modified_changed(move |_| modified_editor.update_title());
-
-    let new_editor = editor.clone();
-    new_button.connect_clicked(move |_| new_editor.new_document());
-    let open_editor = editor.clone();
-    open_button.connect_clicked(move |_| open_editor.open_dialog());
-    let save_editor = editor.clone();
-    save_button.connect_clicked(move |_| save_editor.save());
-
-    add_window_action(
-        application,
-        &window,
-        "new",
-        &["<Control>n"],
+    fn save_dialog(self: &Rc<Self>, document: &Rc<Document>) {
+        let dialog = gtk::FileDialog::new();
+        dialog.set_title("Save document");
+        dialog.set_modal(true);
+        let name = document
+            .path
+            .borrow()
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Untitled.txt".to_string());
+        dialog.set_initial_name(Some(&name));
+        if let Some(parent) = document
+            .path
+            .borrow()
+            .as_ref()
+            .and_then(|path| path.parent())
         {
-            let editor = editor.clone();
-            move || editor.new_document()
-        },
-    );
-    add_window_action(
-        application,
-        &window,
-        "open",
-        &["<Control>o"],
-        {
-            let editor = editor.clone();
-            move || editor.open_dialog()
-        },
-    );
-    add_window_action(
-        application,
-        &window,
-        "save",
-        &["<Control>s"],
-        {
-            let editor = editor.clone();
-            move || editor.save()
-        },
-    );
-    add_window_action(
-        application,
-        &window,
-        "quit",
-        &["<Control>q"],
-        {
-            let window = window.clone();
-            move || window.close()
-        },
-    );
+            dialog.set_initial_folder(Some(&gio::File::for_path(parent)));
+        }
+        let weak = Rc::downgrade(self);
+        let document = document.clone();
+        dialog.save(Some(&self.window), gio::Cancellable::NONE, move |result| {
+            let Ok(file) = result else {
+                return;
+            };
+            let Some(path) = file.path() else {
+                return;
+            };
+            if let Some(editor) = weak.upgrade() {
+                editor.write_document(&document, &path);
+            }
+        });
+    }
 
-    editor
+    fn write_document(&self, document: &Document, path: &Path) {
+        let start = document.buffer.start_iter();
+        let end = document.buffer.end_iter();
+        let text = document.buffer.text(&start, &end, true);
+        match std::fs::write(path, text.as_str()) {
+            Ok(()) => {
+                *document.path.borrow_mut() = Some(path.to_path_buf());
+                document.buffer.set_language(
+                    gsv::LanguageManager::default()
+                        .guess_language(Some(path.to_string_lossy().as_ref()), None)
+                        .as_ref(),
+                );
+                document.buffer.set_modified(false);
+                document.search_context.borrow_mut().take();
+                self.refresh_titles();
+            }
+            Err(error) => {
+                self.show_error(
+                    "Could not save file",
+                    &format!("{}: {error}", path.display()),
+                );
+            }
+        }
+    }
+
+    fn request_close_page(self: &Rc<Self>, page: &gtk::ScrolledWindow) {
+        let Some(index) = self.notebook.page_num(page) else {
+            return;
+        };
+        let document = self.documents.borrow().get(index as usize).cloned();
+        let Some(document) = document else {
+            return;
+        };
+        if !document.buffer.is_modified() {
+            self.remove_page(page);
+            return;
+        }
+
+        let dialog = adw::AlertDialog::builder()
+            .heading("Discard unsaved changes?")
+            .body(format!("{} has unsaved changes.", document_name(&document)))
+            .build();
+        dialog.add_response("cancel", "Cancel");
+        dialog.add_response("discard", "Discard");
+        dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        let weak = Rc::downgrade(self);
+        let page = page.clone();
+        dialog.connect_response(None, move |_, response| {
+            if response == "discard" {
+                if let Some(editor) = weak.upgrade() {
+                    editor.remove_page(&page);
+                }
+            }
+        });
+        dialog.present(Some(&self.window));
+    }
+
+    fn close_current_tab(self: &Rc<Self>) {
+        if let Some(document) = self.current_document() {
+            self.request_close_page(&document.page);
+        }
+    }
+
+    fn remove_page(self: &Rc<Self>, page: &gtk::ScrolledWindow) {
+        let Some(index) = self.notebook.page_num(page) else {
+            return;
+        };
+        self.notebook.remove_page(Some(index));
+        self.documents.borrow_mut().remove(index as usize);
+        if self.documents.borrow().is_empty() {
+            self.add_document(None);
+        }
+        self.refresh_titles();
+    }
+
+    fn show_find(&self, replace: bool) {
+        self.find_revealer.set_reveal_child(true);
+        self.replace_row.set_visible(replace);
+        self.find_entry.grab_focus();
+        if !self.find_entry.text().is_empty() {
+            self.find_next(false);
+        }
+    }
+
+    fn hide_find(&self) {
+        for document in self.documents.borrow().iter() {
+            if let Some(context) = document.search_context.borrow().as_ref() {
+                context.set_highlight(false);
+            }
+        }
+        self.find_revealer.set_reveal_child(false);
+    }
+
+    fn search_context(&self, document: &Rc<Document>) -> gsv::SearchContext {
+        let mut slot = document.search_context.borrow_mut();
+        let context = slot.clone().unwrap_or_else(|| {
+            gsv::SearchContext::new(&document.buffer, Some(&self.search_settings))
+        });
+        context.set_highlight(true);
+        *slot = Some(context.clone());
+        context
+    }
+
+    fn find_next(&self, backward: bool) {
+        let Some(document) = self.current_document() else {
+            return;
+        };
+        let context = self.search_context(&document);
+        let start_offset = if let Some((start, end)) = document.buffer.selection_bounds() {
+            if backward {
+                start.offset()
+            } else {
+                end.offset()
+            }
+        } else {
+            document.buffer.cursor_position()
+        };
+        let iter = document.buffer.iter_at_offset(start_offset);
+        let result = if backward {
+            context.backward(&iter)
+        } else {
+            context.forward(&iter)
+        };
+        match result {
+            Some((mut start, end, wrapped)) => {
+                document.buffer.select_range(&start, &end);
+                document
+                    .view
+                    .scroll_to_iter(&mut start, 0.1, false, 0.0, 0.0);
+                self.find_status
+                    .set_text(if wrapped { "Wrapped" } else { "" });
+            }
+            None => self.find_status.set_text("No matches"),
+        }
+    }
+
+    fn replace_next(&self) {
+        let Some(document) = self.current_document() else {
+            return;
+        };
+        let context = self.search_context(&document);
+        let start_offset = document
+            .buffer
+            .selection_bounds()
+            .map(|(start, _)| start.offset())
+            .unwrap_or_else(|| document.buffer.cursor_position());
+        let iter = document.buffer.iter_at_offset(start_offset);
+        let Some((mut start, mut end, _)) = context.forward(&iter) else {
+            self.find_status.set_text("No matches");
+            return;
+        };
+        let replacement = self.replace_entry.text().to_string();
+        if let Err(error) = context.replace(&mut start, &mut end, replacement.as_str()) {
+            self.find_status.set_text(&error.to_string());
+        }
+    }
+
+    fn replace_all(&self) {
+        let Some(document) = self.current_document() else {
+            return;
+        };
+        let context = self.search_context(&document);
+        let replacement = self.replace_entry.text().to_string();
+        let mut count = 0u32;
+        let mut from = document.buffer.start_iter();
+        loop {
+            let Some((mut start, mut end, _)) = context.forward(&from) else {
+                break;
+            };
+            if let Err(error) = context.replace(&mut start, &mut end, replacement.as_str()) {
+                self.find_status.set_text(&error.to_string());
+                return;
+            }
+            count += 1;
+            from = end;
+            if count >= 100_000 {
+                break;
+            }
+        }
+        self.find_status.set_text(&format!(
+            "Replaced {count} match{}",
+            if count == 1 { "" } else { "es" }
+        ));
+    }
+
+    fn open_settings(self: &Rc<Self>) {
+        if let Some(window) = self.settings_window.borrow().clone() {
+            window.present();
+            return;
+        }
+
+        let window = adw::Window::builder()
+            .title("Sagitta Settings")
+            .transient_for(&self.window)
+            .modal(true)
+            .default_width(540)
+            .default_height(560)
+            .build();
+        let header = adw::HeaderBar::new();
+
+        let page = adw::PreferencesPage::new();
+        let appearance = adw::PreferencesGroup::new();
+        appearance.set_title("Appearance");
+
+        let theme_row = adw::ComboRow::new();
+        theme_row.set_title("Theme");
+        let themes = gtk::StringList::new(&["System", "Light", "Dark"]);
+        theme_row.set_model(Some(&themes));
+        theme_row.set_selected(theme_index(&self.settings.borrow().theme));
+        appearance.add(&theme_row);
+
+        let font_row = adw::EntryRow::new();
+        font_row.set_title("Font family");
+        font_row.set_text(&self.settings.borrow().font);
+        appearance.add(&font_row);
+
+        let font_size_row = adw::SpinRow::with_range(8.0, 48.0, 1.0);
+        font_size_row.set_title("Font size");
+        font_size_row.set_value(self.settings.borrow().font_size as f64);
+        appearance.add(&font_size_row);
+
+        page.add(&appearance);
+
+        let editor_group = adw::PreferencesGroup::new();
+        editor_group.set_title("Editor");
+
+        let wrap_row = adw::SwitchRow::new();
+        wrap_row.set_title("Wrap long lines");
+        wrap_row.set_active(self.settings.borrow().wrap);
+        editor_group.add(&wrap_row);
+
+        let lines_row = adw::SwitchRow::new();
+        lines_row.set_title("Show line numbers");
+        lines_row.set_active(self.settings.borrow().line_numbers);
+        editor_group.add(&lines_row);
+
+        let tab_width_row = adw::SpinRow::with_range(1.0, 16.0, 1.0);
+        tab_width_row.set_title("Tab width");
+        tab_width_row.set_value(self.settings.borrow().tab_width as f64);
+        editor_group.add(&tab_width_row);
+
+        let spell_row = adw::SwitchRow::new();
+        spell_row.set_title("Spell checking");
+        spell_row.set_active(self.settings.borrow().spellcheck);
+        editor_group.add(&spell_row);
+
+        page.add(&editor_group);
+
+        let toolbar = adw::ToolbarView::new();
+        toolbar.add_top_bar(&header);
+        toolbar.set_content(Some(&page));
+        window.set_content(Some(&toolbar));
+
+        let weak = Rc::downgrade(self);
+        theme_row.connect_selected_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                let theme = theme_name(row.selected());
+                editor.settings.borrow_mut().theme = theme.to_string();
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        font_row.connect_changed(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                let font = row.text().to_string();
+                if !font.trim().is_empty() {
+                    editor.settings.borrow_mut().font = font;
+                    editor.apply_settings();
+                    editor.save_settings();
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        font_size_row.connect_value_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().font_size = row.value().round().max(1.0) as u32;
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        wrap_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().wrap = row.is_active();
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        lines_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().line_numbers = row.is_active();
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        tab_width_row.connect_value_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().tab_width = row.value().round().max(1.0) as u32;
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        spell_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().spellcheck = row.is_active();
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        window.connect_close_request(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                *editor.settings_window.borrow_mut() = None;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+
+        *self.settings_window.borrow_mut() = Some(window.clone());
+        window.present();
+    }
+
+    fn show_about(&self) {
+        let dialog = gtk::AboutDialog::builder()
+            .transient_for(&self.window)
+            .modal(true)
+            .program_name("Sagitta")
+            .version(env!("CARGO_PKG_VERSION"))
+            .comments("Native text editor for Sirius OS")
+            .logo_icon_name("accessories-text-editor")
+            .website("https://github.com/jonathonp3/sirius-os-text-editor")
+            .license_type(gtk::License::MitX11)
+            .build();
+        dialog.present();
+    }
+
+    fn show_error(&self, heading: &str, message: &str) {
+        let dialog = adw::AlertDialog::builder()
+            .heading(heading)
+            .body(message)
+            .build();
+        dialog.add_response("close", "Close");
+        dialog.set_default_response(Some("close"));
+        dialog.set_close_response("close");
+        dialog.present(Some(&self.window));
+    }
+}
+
+fn document_name(document: &Document) -> String {
+    document
+        .path
+        .borrow()
+        .as_ref()
+        .and_then(|path| path.file_name())
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Untitled".to_string())
+}
+
+fn theme_index(theme: &str) -> u32 {
+    match theme {
+        "light" => 1,
+        "dark" => 2,
+        _ => 0,
+    }
+}
+
+fn theme_name(index: u32) -> &'static str {
+    match index {
+        1 => "light",
+        2 => "dark",
+        _ => "system",
+    }
 }
 
 fn add_window_action(
@@ -213,150 +1106,4 @@ fn add_window_action(
     action.connect_activate(move |_, _| callback());
     window.add_action(&action);
     application.set_accels_for_action(&format!("win.{name}"), accels);
-}
-
-struct Editor {
-    window: adw::ApplicationWindow,
-    title: gtk::Label,
-    buffer: gsv::Buffer,
-    status: gtk::Label,
-    path: RefCell<Option<PathBuf>>,
-    _spell_checker: libspelling::Checker,
-    _spell_adapter: libspelling::TextBufferAdapter,
-}
-
-impl Editor {
-    fn update_title(&self) {
-        let name = self
-            .path
-            .borrow()
-            .as_ref()
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Untitled".to_string());
-        let marker = if self.buffer.is_modified() { "*" } else { "" };
-        let title = format!("{name}{marker} — Sagitta");
-        self.title.set_text(&title);
-        self.window.set_title(Some(&title));
-    }
-
-    fn set_language(&self, path: &Path) {
-        let filename = path.to_string_lossy();
-        let language = gsv::LanguageManager::default()
-            .guess_language(Some(filename.as_ref()), None);
-        self.buffer.set_language(language.as_ref());
-    }
-
-    fn new_document(&self) {
-        self.buffer.set_text("");
-        self.buffer.set_language(None);
-        *self.path.borrow_mut() = None;
-        self.buffer.set_modified(false);
-        self.status.set_text("New document");
-        self.update_title();
-    }
-
-    fn open_dialog(self: &Rc<Self>) {
-        let dialog = gtk::FileDialog::new();
-        dialog.set_title("Open document");
-        dialog.set_modal(true);
-        if let Some(path) = self.path.borrow().as_ref().and_then(|path| path.parent()) {
-            dialog.set_initial_folder(Some(&gio::File::for_path(path)));
-        }
-        let editor = self.clone();
-        dialog.open(
-            Some(&self.window),
-            gio::Cancellable::NONE,
-            move |result| {
-                let Ok(file) = result else {
-                    return;
-                };
-                let Some(path) = file.path() else {
-                    return;
-                };
-                editor.open_path(&path);
-            },
-        );
-    }
-
-    fn open_path(&self, path: &Path) {
-        match std::fs::read_to_string(path) {
-            Ok(text) => {
-                self.buffer.set_text(&text);
-                self.set_language(path);
-                *self.path.borrow_mut() = Some(path.to_path_buf());
-                self.buffer.set_modified(false);
-                self.status.set_text(&path.display().to_string());
-                self.update_title();
-            }
-            Err(error) => {
-                self.show_error(
-                    "Could not open file",
-                    &format!("{}: {error}", path.display()),
-                );
-            }
-        }
-    }
-
-    fn save(self: &Rc<Self>) {
-        let existing = self.path.borrow().clone();
-        if let Some(path) = existing {
-            self.write_to(&path);
-        } else {
-            self.save_dialog();
-        }
-    }
-
-    fn save_dialog(self: &Rc<Self>) {
-        let dialog = gtk::FileDialog::new();
-        dialog.set_title("Save document");
-        dialog.set_modal(true);
-        dialog.set_initial_name(Some("Untitled.txt"));
-        let editor = self.clone();
-        dialog.save(
-            Some(&self.window),
-            gio::Cancellable::NONE,
-            move |result| {
-                let Ok(file) = result else {
-                    return;
-                };
-                let Some(path) = file.path() else {
-                    return;
-                };
-                editor.write_to(&path);
-            },
-        );
-    }
-
-    fn write_to(&self, path: &Path) {
-        let start = self.buffer.start_iter();
-        let end = self.buffer.end_iter();
-        let text = self.buffer.text(&start, &end, true);
-        match std::fs::write(path, text.as_str()) {
-            Ok(()) => {
-                *self.path.borrow_mut() = Some(path.to_path_buf());
-                self.set_language(path);
-                self.buffer.set_modified(false);
-                self.status.set_text(&format!("Saved {}", path.display()));
-                self.update_title();
-            }
-            Err(error) => {
-                self.show_error(
-                    "Could not save file",
-                    &format!("{}: {error}", path.display()),
-                );
-            }
-        }
-    }
-
-    fn show_error(&self, heading: &str, message: &str) {
-        let dialog = adw::AlertDialog::builder()
-            .heading(heading)
-            .body(message)
-            .build();
-        dialog.add_response("close", "Close");
-        dialog.set_default_response(Some("close"));
-        dialog.set_close_response("close");
-        dialog.present(Some(&self.window));
-    }
 }
