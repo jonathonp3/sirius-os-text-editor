@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "themes/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "packaging/**"

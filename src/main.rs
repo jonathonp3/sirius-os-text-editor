@@ -1,4 +1,5 @@
 mod settings;
+mod themes;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -77,6 +78,7 @@ struct Editor {
     documents: RefCell<Vec<Rc<Document>>>,
     settings: RefCell<Settings>,
     settings_window: RefCell<Option<adw::Window>>,
+    theme_manager: gsv::StyleSchemeManager,
     css_provider: gtk::CssProvider,
     search_settings: gsv::SearchSettings,
     find_revealer: gtk::Revealer,
@@ -201,6 +203,7 @@ impl Editor {
         window.set_content(Some(&toolbar));
 
         let css_provider = gtk::CssProvider::new();
+        let theme_manager = themes::manager();
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(
                 &display,
@@ -217,6 +220,7 @@ impl Editor {
             documents: RefCell::new(Vec::new()),
             settings: RefCell::new(settings),
             settings_window: RefCell::new(None),
+            theme_manager,
             css_provider,
             search_settings,
             find_revealer,
@@ -428,9 +432,6 @@ impl Editor {
         let buffer = gsv::Buffer::new(None);
         buffer.set_highlight_syntax(true);
         buffer.set_highlight_matching_brackets(true);
-        if let Some(scheme) = gsv::StyleSchemeManager::default().scheme("Adwaita") {
-            buffer.set_style_scheme(Some(&scheme));
-        }
 
         let view = gsv::View::new();
         view.set_buffer(Some(&buffer));
@@ -556,6 +557,13 @@ impl Editor {
             .spell_adapter
             .set_enabled(settings.spellcheck && document.spell_checker.language().is_some());
         document.spell_adapter.invalidate_all();
+        let scheme = self
+            .theme_manager
+            .scheme(&settings.source_theme)
+            .or_else(|| self.theme_manager.scheme(themes::DEFAULT_THEME));
+        if let Some(scheme) = scheme {
+            document.buffer.set_style_scheme(Some(&scheme));
+        }
     }
 
     fn apply_settings(&self) {
@@ -956,11 +964,43 @@ impl Editor {
         appearance.set_title("Appearance");
 
         let theme_row = adw::ComboRow::new();
-        theme_row.set_title("Theme");
-        let themes = gtk::StringList::new(&["System", "Light", "Dark"]);
-        theme_row.set_model(Some(&themes));
+        theme_row.set_title("Window theme");
+        let window_themes = gtk::StringList::new(&["System", "Light", "Dark"]);
+        theme_row.set_model(Some(&window_themes));
         theme_row.set_selected(theme_index(&self.settings.borrow().theme));
         appearance.add(&theme_row);
+
+        let theme_options = themes::options(&self.theme_manager);
+        let theme_names: Vec<&str> = theme_options
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect();
+        let theme_ids = Rc::new(RefCell::new(
+            theme_options
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect::<Vec<_>>(),
+        ));
+        let theme_model = gtk::StringList::new(&theme_names);
+        let source_theme_row = adw::ComboRow::new();
+        source_theme_row.set_title("Editor theme");
+        source_theme_row.set_model(Some(&theme_model));
+        let current_source_theme = self.settings.borrow().source_theme.clone();
+        let selected_source_theme = theme_ids
+            .borrow()
+            .iter()
+            .position(|id| id == &current_source_theme)
+            .unwrap_or(0);
+        source_theme_row.set_selected(selected_source_theme as u32);
+        appearance.add(&source_theme_row);
+
+        let import_row = adw::ActionRow::new();
+        import_row.set_title("Import custom theme");
+        import_row.set_subtitle("Choose a GtkSourceView 5 XML style scheme");
+        let import_button = gtk::Button::with_label("Choose…");
+        import_button.set_valign(gtk::Align::Center);
+        import_row.add_suffix(&import_button);
+        appearance.add(&import_row);
 
         let font_row = adw::EntryRow::new();
         font_row.set_title("Font family");
@@ -1012,6 +1052,81 @@ impl Editor {
                 editor.apply_settings();
                 editor.save_settings();
             }
+        });
+        let weak = Rc::downgrade(self);
+        let source_theme_ids = theme_ids.clone();
+        source_theme_row.connect_selected_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                let Some(id) = source_theme_ids
+                    .borrow()
+                    .get(row.selected() as usize)
+                    .cloned()
+                else {
+                    return;
+                };
+                editor.settings.borrow_mut().source_theme = id;
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        let import_window = self.window.clone();
+        let import_row_widget = source_theme_row.clone();
+        let import_theme_ids = theme_ids.clone();
+        import_button.connect_clicked(move |_| {
+            let dialog = gtk::FileDialog::new();
+            dialog.set_title("Choose a GtkSourceView theme");
+            dialog.set_modal(true);
+            let weak = weak.clone();
+            let source_row = import_row_widget.clone();
+            let ids = import_theme_ids.clone();
+            dialog.open(
+                Some(&import_window),
+                gio::Cancellable::NONE,
+                move |result| {
+                    let Ok(file) = result else {
+                        return;
+                    };
+                    let Some(path) = file.path() else {
+                        return;
+                    };
+                    let Some(editor) = weak.upgrade() else {
+                        return;
+                    };
+                    let id = match themes::import_file(&path) {
+                        Ok(id) => id,
+                        Err(error) => {
+                            editor.show_error("Could not import theme", &error);
+                            return;
+                        }
+                    };
+                    editor.theme_manager.force_rescan();
+                    if editor.theme_manager.scheme(&id).is_none() {
+                        themes::remove_theme(&id);
+                        editor.show_error(
+                            "Could not import theme",
+                            "GtkSourceView could not load the selected style scheme. Check its XML syntax.",
+                        );
+                        return;
+                    }
+                    editor.settings.borrow_mut().source_theme = id.clone();
+                    editor.apply_settings();
+                    editor.save_settings();
+                    let options = themes::options(&editor.theme_manager);
+                    let names: Vec<&str> = options
+                        .iter()
+                        .map(|(_, name)| name.as_str())
+                        .collect();
+                    let model = gtk::StringList::new(&names);
+                    let new_ids: Vec<String> =
+                        options.into_iter().map(|(candidate, _)| candidate).collect();
+                    *ids.borrow_mut() = new_ids;
+                    source_row.set_model(Some(&model));
+                    if let Some(index) = ids.borrow().iter().position(|candidate| candidate == &id) {
+                        source_row.set_selected(index as u32);
+                    }
+                },
+            );
         });
         let weak = Rc::downgrade(self);
         font_row.connect_changed(move |row| {

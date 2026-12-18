@@ -17,9 +17,14 @@ The application currently provides:
 - New, Open, Save, and Save As actions with keyboard shortcuts
 - Find and replace with case-sensitive and regular-expression modes
 - libspelling spell checking
-- Persistent settings for theme, font, wrapping, line numbers, tab width, and spelling
+- Persistent settings for window theme, editor theme, font, wrapping, line numbers, tab width, and spelling
+- Default editor theme: Solarized Light (Golden Sand)
+- Custom GtkSourceView 5 themes through Settings → Import custom theme
 - An unsaved-change marker in tabs and the window title
 - AppImage packaging and a GitHub release workflow
+
+See [THEME_GUIDE.md](THEME_GUIDE.md) for the GtkSourceView 5 style-scheme
+format, GTK-theme adaptation guidance, and an agent checklist.
 
 ## Build
 

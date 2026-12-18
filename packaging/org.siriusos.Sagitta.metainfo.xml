@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.3" date="2026-12-18">
+      <description><p>Adds Solarized Light (Golden Sand) as the default GtkSourceView theme, a custom theme file picker, persistent editor-theme selection, and the GtkSourceView theme guide.</p></description>
+    </release>
     <release version="0.1.2" date="2026-12-18">
       <description><p>Fixes the spell-check context menu by moving the cursor to the right-clicked word before the menu opens, matching Vega's spell-check integration. Re-checks pasted text and uses Vega's error underline colour.</p></description>
     </release>

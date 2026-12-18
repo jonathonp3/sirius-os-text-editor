@@ -3,10 +3,13 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::themes::DEFAULT_THEME;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub theme: String,
+    pub source_theme: String,
     pub font: String,
     pub font_size: u32,
     pub wrap: bool,
@@ -19,6 +22,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: "system".to_string(),
+            source_theme: DEFAULT_THEME.to_string(),
             font: "Monospace".to_string(),
             font_size: 14,
             wrap: true,
@@ -68,6 +72,7 @@ mod tests {
     fn defaults_are_sensible() {
         let settings = Settings::default();
         assert_eq!(settings.theme, "system");
+        assert_eq!(settings.source_theme, DEFAULT_THEME);
         assert_eq!(settings.font, "Monospace");
         assert_eq!(settings.font_size, 14);
         assert!(settings.wrap);
@@ -80,6 +85,7 @@ mod tests {
     fn round_trips() {
         let settings = Settings {
             theme: "dark".to_string(),
+            source_theme: "amber-night".to_string(),
             font: "Iosevka".to_string(),
             font_size: 16,
             wrap: false,
@@ -90,6 +96,7 @@ mod tests {
         let text = serde_json::to_string(&settings).unwrap();
         let parsed: Settings = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed.theme, settings.theme);
+        assert_eq!(parsed.source_theme, settings.source_theme);
         assert_eq!(parsed.font, settings.font);
         assert_eq!(parsed.font_size, settings.font_size);
         assert_eq!(parsed.wrap, settings.wrap);
@@ -102,6 +109,7 @@ mod tests {
     fn missing_fields_fall_back_to_defaults() {
         let parsed: Settings = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
         assert_eq!(parsed.theme, "light");
+        assert_eq!(parsed.source_theme, DEFAULT_THEME);
         assert_eq!(parsed.font_size, Settings::default().font_size);
         assert_eq!(parsed.tab_width, Settings::default().tab_width);
     }
