@@ -450,9 +450,43 @@ impl Editor {
             }
         }
         let spell_adapter = libspelling::TextBufferAdapter::new(&buffer, &spell_checker);
+        if let Some(tag) = spell_adapter.tag() {
+            tag.set_underline(gtk::pango::Underline::Error);
+            tag.set_underline_rgba(Some(&gtk::gdk::RGBA::new(0.93, 0.36, 0.36, 1.0)));
+        }
+        spell_adapter.set_enabled(spell_checker.language().is_some());
         spell_adapter.invalidate_all();
+        recheck_after_paste(&buffer, &spell_adapter);
         view.set_extra_menu(Some(&spell_adapter.menu_model()));
         view.insert_action_group("spelling", Some(&spell_adapter));
+
+        // Move the insertion cursor to the word under the pointer before the
+        // default context menu opens, so libspelling can offer suggestions for
+        // the word that was actually right-clicked.
+        let context = gtk::GestureClick::new();
+        context.set_button(3);
+        context.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let context_view = view.clone();
+        let context_buffer = buffer.clone();
+        context.connect_pressed(move |_, _, x, y| {
+            let (bx, by) = context_view.window_to_buffer_coords(
+                gtk::TextWindowType::Widget,
+                x as i32,
+                y as i32,
+            );
+            if let Some(iter) = context_view.iter_at_location(bx, by) {
+                let inside_selection = context_buffer
+                    .selection_bounds()
+                    .map(|(start, end)| {
+                        iter.offset() >= start.offset() && iter.offset() <= end.offset()
+                    })
+                    .unwrap_or(false);
+                if !inside_selection {
+                    context_buffer.place_cursor(&iter);
+                }
+            }
+        });
+        view.add_controller(context);
 
         let page = gtk::ScrolledWindow::builder()
             .child(&view)
@@ -1077,6 +1111,24 @@ fn document_name(document: &Document) -> String {
         .and_then(|path| path.file_name())
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| "Untitled".to_string())
+}
+
+fn recheck_after_paste(buffer: &gsv::Buffer, adapter: &libspelling::TextBufferAdapter) {
+    let adapter = adapter.clone();
+    buffer.connect_paste_done(move |buffer, _| {
+        let adapter = adapter.clone();
+        let buffer = buffer.clone();
+        gtk::glib::idle_add_local_once(move || {
+            if buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .trim()
+                .is_empty()
+            {
+                return;
+            }
+            adapter.invalidate_all();
+        });
+    });
 }
 
 fn theme_index(theme: &str) -> u32 {
