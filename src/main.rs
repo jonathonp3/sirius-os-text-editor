@@ -118,6 +118,7 @@ impl Editor {
         header.pack_end(&save_button);
 
         let menu = gio::Menu::new();
+        menu.append(Some("Save As…"), Some("win.save-as"));
         menu.append(Some("Find"), Some("win.find"));
         menu.append(Some("Replace"), Some("win.replace"));
         menu.append(Some("Settings"), Some("win.settings"));
