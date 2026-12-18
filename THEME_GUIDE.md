@@ -27,7 +27,8 @@ parser.
 
 Sagitta uses GtkSourceView's `StyleSchemeManager`.
 
-- The built-in default is `themes/solarized-light-golden-sand.xml`.
+- The built-in default is **Golden Sand** in
+  `themes/solarized-light-golden-sand.xml`.
 - At startup the default XML is embedded in the binary and written to:
 
   ```text

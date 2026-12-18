@@ -18,7 +18,7 @@ The application currently provides:
 - Find and replace with case-sensitive and regular-expression modes
 - libspelling spell checking
 - Persistent settings for window theme, editor theme, font, wrapping, line numbers, tab width, and spelling
-- Default editor theme: Solarized Light (Golden Sand)
+- Default editor theme: Golden Sand
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
 - An unsaved-change marker in tabs and the window title
 - AppImage packaging and a GitHub release workflow

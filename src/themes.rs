@@ -39,11 +39,17 @@ pub fn options(manager: &gsv::StyleSchemeManager) -> Vec<(String, String)> {
         })
         .collect();
     options.sort_by(|left, right| {
-        left.1
-            .to_lowercase()
-            .cmp(&right.1.to_lowercase())
+        let left_default = left.0 == DEFAULT_THEME;
+        let right_default = right.0 == DEFAULT_THEME;
+        right_default
+            .cmp(&left_default)
+            .then_with(|| left.1.to_lowercase().cmp(&right.1.to_lowercase()))
             .then_with(|| left.0.cmp(&right.0))
     });
+    if !options.iter().any(|(id, _)| id == DEFAULT_THEME) && manager.scheme(DEFAULT_THEME).is_some()
+    {
+        options.insert(0, (DEFAULT_THEME.to_string(), "Golden Sand".to_string()));
+    }
     options
 }
 
