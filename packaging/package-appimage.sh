@@ -22,6 +22,27 @@ install -m644 "$ROOT/packaging/$APP_ID.svg" "$APPDIR/usr/share/icons/hicolor/sca
 install -m644 "$ROOT/packaging/$APP_ID.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_ID.png"
 install -m644 "$ROOT/packaging/$APP_ID.metainfo.xml" "$APPDIR/usr/share/metainfo/$APP_ID.metainfo.xml"
 
+# The build runner's libspelling and ICU sonames are not the same as the
+# Fedora host's. Keep them inside the AppImage so the executable resolves
+# against the versions it was built with.
+mkdir -p "$APPDIR/usr/lib"
+for name in libspelling-1.so libicuuc.so libicui18n.so libicudata.so; do
+  lib=$(ldconfig -p 2>/dev/null | awk -v n="$name" '$1 ~ ("^" n "[.0-9]+$") && !found {print $NF; found=1}')
+  [ -n "$lib" ] && [ -f "$lib" ] && install -Dm755 "$lib" "$APPDIR/usr/lib/$(basename "$lib")"
+done
+
+# Bundle hunspell dictionaries for the spell checker.
+SPELL_DIR="$APPDIR/usr/share/hunspell"
+mkdir -p "$SPELL_DIR"
+for locale in en_US en_GB en_AU; do
+  for ext in aff dic; do
+    src="/usr/share/hunspell/${locale}.${ext}"
+    if [ -f "$src" ]; then
+      install -Dm644 "$src" "$SPELL_DIR/${locale}.${ext}"
+    fi
+  done
+done
+
 cp "$APPDIR/usr/share/applications/$APP_ID.desktop" "$APPDIR/$APP_ID.desktop"
 cp "$APPDIR/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg" "$APPDIR/$APP_ID.svg"
 cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_ID.png" "$APPDIR/$APP_ID.png"
@@ -30,6 +51,8 @@ cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_ID.png" "$APPDIR/.DirIcon"
 cat > "$APPDIR/AppRun" <<'RUN'
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
+export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 exec "$HERE/usr/bin/sagitta" "$@"
 RUN
 chmod +x "$APPDIR/AppRun"

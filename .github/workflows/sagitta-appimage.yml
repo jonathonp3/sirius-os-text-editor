@@ -29,7 +29,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
-            libspelling-1-dev pkg-config build-essential zsync git curl ca-certificates
+            libspelling-1-dev pkg-config build-essential zsync git curl ca-certificates \
+            hunspell-en-us
 
       - name: Test
         run: cargo test --locked

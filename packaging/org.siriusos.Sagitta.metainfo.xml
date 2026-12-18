@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.1" date="2026-12-18">
+      <description><p>Bundles libspelling and ICU inside the AppImage so it starts on hosts whose system libspelling soname differs from the build runner, and includes hunspell dictionaries for spell checking.</p></description>
+    </release>
     <release version="0.1.0" date="2026-12-18">
       <description><p>Initial release with tabs, find and replace, settings, themes, GtkSourceView syntax highlighting, and libspelling spell checking.</p></description>
     </release>
