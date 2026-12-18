@@ -1,3 +1,4 @@
+mod session;
 mod settings;
 mod themes;
 
@@ -13,6 +14,7 @@ use libadwaita::prelude::*;
 use sourceview5 as gsv;
 use sourceview5::prelude::*;
 
+use crate::session::{Session, SessionDocument};
 use crate::settings::Settings;
 
 thread_local! {
@@ -63,7 +65,8 @@ struct Document {
     path: RefCell<Option<PathBuf>>,
     buffer: gsv::Buffer,
     view: gsv::View,
-    page: gtk::ScrolledWindow,
+    page: gtk::Box,
+    map: gsv::Map,
     tab_label: gtk::Label,
     search_context: RefCell<Option<gsv::SearchContext>>,
     spell_checker: libspelling::Checker,
@@ -413,13 +416,29 @@ impl Editor {
             }
         });
 
+        let weak = Rc::downgrade(&editor);
+        window.connect_close_request(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.handle_window_close();
+            }
+            gtk::glib::Propagation::Proceed
+        });
+
         editor.apply_settings();
-        let document = editor.add_document(None);
-        editor
-            .notebook
-            .set_current_page(editor.notebook.page_num(&document.page));
-        editor.refresh_current();
-        document.view.grab_focus();
+        let restored = editor
+            .settings
+            .borrow()
+            .restore_session
+            .then(|| editor.restore_session())
+            .unwrap_or(false);
+        if !restored {
+            let document = editor.add_document(None);
+            editor
+                .notebook
+                .set_current_page(editor.notebook.page_num(&document.page));
+            editor.refresh_current();
+            document.view.grab_focus();
+        }
         editor
     }
 
@@ -489,11 +508,20 @@ impl Editor {
         });
         view.add_controller(context);
 
-        let page = gtk::ScrolledWindow::builder()
+        let scrolled = gtk::ScrolledWindow::builder()
             .child(&view)
             .hexpand(true)
             .vexpand(true)
             .build();
+        let map = gsv::Map::new();
+        map.set_view(&view);
+        map.set_size_request(120, -1);
+        map.set_vexpand(true);
+        let page = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        page.set_hexpand(true);
+        page.set_vexpand(true);
+        page.append(&scrolled);
+        page.append(&map);
 
         let tab_label = gtk::Label::new(Some("Untitled"));
         tab_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -512,6 +540,7 @@ impl Editor {
             buffer,
             view,
             page,
+            map,
             tab_label,
             search_context: RefCell::new(None),
             spell_checker,
@@ -553,6 +582,7 @@ impl Editor {
         });
         document.view.set_show_line_numbers(settings.line_numbers);
         document.view.set_tab_width(settings.tab_width.max(1));
+        document.map.set_visible(settings.show_overview);
         document
             .spell_adapter
             .set_enabled(settings.spellcheck && document.spell_checker.language().is_some());
@@ -782,7 +812,7 @@ impl Editor {
         }
     }
 
-    fn request_close_page(self: &Rc<Self>, page: &gtk::ScrolledWindow) {
+    fn request_close_page(self: &Rc<Self>, page: &gtk::Box) {
         let Some(index) = self.notebook.page_num(page) else {
             return;
         };
@@ -822,7 +852,7 @@ impl Editor {
         }
     }
 
-    fn remove_page(self: &Rc<Self>, page: &gtk::ScrolledWindow) {
+    fn remove_page(self: &Rc<Self>, page: &gtk::Box) {
         let Some(index) = self.notebook.page_num(page) else {
             return;
         };
@@ -832,6 +862,120 @@ impl Editor {
             self.add_document(None);
         }
         self.refresh_titles();
+    }
+
+    fn save_session(&self) {
+        let documents = self
+            .documents
+            .borrow()
+            .iter()
+            .map(|document| {
+                let path = document.path.borrow().clone();
+                let draft = if document.buffer.is_modified() || path.is_none() {
+                    let start = document.buffer.start_iter();
+                    let end = document.buffer.end_iter();
+                    Some(document.buffer.text(&start, &end, true).to_string())
+                } else {
+                    None
+                };
+                SessionDocument {
+                    path,
+                    draft,
+                    cursor: document.buffer.cursor_position(),
+                }
+            })
+            .collect();
+        session::save(&Session {
+            documents,
+            active: self.notebook.current_page().unwrap_or(0) as usize,
+        });
+    }
+
+    fn restore_session(self: &Rc<Self>) -> bool {
+        let Some(saved) = session::load() else {
+            return false;
+        };
+        let Session { documents, active } = saved;
+        if documents.is_empty() {
+            return false;
+        }
+        for entry in documents {
+            let document = self.add_document(None);
+            *document.path.borrow_mut() = entry.path.clone();
+            if let Some(path) = &entry.path {
+                document.buffer.set_language(
+                    gsv::LanguageManager::default()
+                        .guess_language(Some(path.to_string_lossy().as_ref()), None)
+                        .as_ref(),
+                );
+            }
+            if let Some(draft) = entry.draft {
+                let has_path = document.path.borrow().is_some();
+                document.buffer.set_text(&draft);
+                document.buffer.set_modified(has_path || !draft.is_empty());
+            } else if let Some(path) = &entry.path {
+                self.load_document(&document, path);
+            }
+            let cursor = entry.cursor.clamp(0, document.buffer.char_count());
+            document
+                .buffer
+                .place_cursor(&document.buffer.iter_at_offset(cursor));
+            document.search_context.borrow_mut().take();
+        }
+        let target = {
+            let documents = self.documents.borrow();
+            let index = active.min(documents.len().saturating_sub(1));
+            documents
+                .get(index)
+                .and_then(|document| self.notebook.page_num(&document.page))
+        };
+        self.notebook.set_current_page(target);
+        self.refresh_titles();
+        if let Some(document) = self.current_document() {
+            document.view.grab_focus();
+        }
+        true
+    }
+
+    fn handle_window_close(&self) {
+        let settings = self.settings.borrow().clone();
+        if settings.restore_session {
+            self.save_session();
+        } else {
+            session::clear();
+        }
+        if settings.save_unsaved_on_close && !settings.unsaved_location.trim().is_empty() {
+            if let Err(error) = self.save_unsaved_files(Path::new(&settings.unsaved_location)) {
+                eprintln!("Sagitta: could not save unsaved files: {error}");
+            }
+        }
+    }
+
+    fn save_unsaved_files(&self, directory: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(directory)
+            .map_err(|error| format!("could not create {}: {error}", directory.display()))?;
+        for document in self.documents.borrow().iter() {
+            let path = document.path.borrow().clone();
+            if !document.buffer.is_modified() && path.is_some() {
+                continue;
+            }
+            let start = document.buffer.start_iter();
+            let end = document.buffer.end_iter();
+            let text = document.buffer.text(&start, &end, true).to_string();
+            if path.is_none() && text.is_empty() {
+                continue;
+            }
+            let name = path
+                .as_ref()
+                .and_then(|path| path.file_name())
+                .and_then(|name| name.to_str())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| "Untitled.txt".to_string());
+            let target = unique_path(directory, &name);
+            std::fs::write(&target, text.as_bytes())
+                .map_err(|error| format!("could not write {}: {error}", target.display()))?;
+        }
+        Ok(())
     }
 
     fn show_find(&self, replace: bool) {
@@ -1027,6 +1171,11 @@ impl Editor {
         lines_row.set_active(self.settings.borrow().line_numbers);
         editor_group.add(&lines_row);
 
+        let overview_row = adw::SwitchRow::new();
+        overview_row.set_title("Display overall map");
+        overview_row.set_active(self.settings.borrow().show_overview);
+        editor_group.add(&overview_row);
+
         let tab_width_row = adw::SpinRow::with_range(1.0, 16.0, 1.0);
         tab_width_row.set_title("Tab width");
         tab_width_row.set_value(self.settings.borrow().tab_width as f64);
@@ -1038,6 +1187,34 @@ impl Editor {
         editor_group.add(&spell_row);
 
         page.add(&editor_group);
+
+        let session_group = adw::PreferencesGroup::new();
+        session_group.set_title("Session and recovery");
+
+        let restore_row = adw::SwitchRow::new();
+        restore_row.set_title("Restore Session");
+        restore_row.set_active(self.settings.borrow().restore_session);
+        session_group.add(&restore_row);
+
+        let save_unsaved_row = adw::SwitchRow::new();
+        save_unsaved_row.set_title("Save unsaved files on close");
+        save_unsaved_row.set_active(self.settings.borrow().save_unsaved_on_close);
+        session_group.add(&save_unsaved_row);
+
+        let location_row = adw::ActionRow::new();
+        location_row.set_title("Unsaved files location");
+        let location = self.settings.borrow().unsaved_location.clone();
+        location_row.set_subtitle(if location.is_empty() {
+            "Not set"
+        } else {
+            &location
+        });
+        let choose_location_button = gtk::Button::with_label("Choose…");
+        choose_location_button.set_valign(gtk::Align::Center);
+        location_row.add_suffix(&choose_location_button);
+        session_group.add(&location_row);
+
+        page.add(&session_group);
 
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
@@ -1164,6 +1341,14 @@ impl Editor {
             }
         });
         let weak = Rc::downgrade(self);
+        overview_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().show_overview = row.is_active();
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
         tab_width_row.connect_value_notify(move |row| {
             if let Some(editor) = weak.upgrade() {
                 editor.settings.borrow_mut().tab_width = row.value().round().max(1.0) as u32;
@@ -1178,6 +1363,49 @@ impl Editor {
                 editor.apply_settings();
                 editor.save_settings();
             }
+        });
+        let weak = Rc::downgrade(self);
+        restore_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().restore_session = row.is_active();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        save_unsaved_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().save_unsaved_on_close = row.is_active();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        let location_parent = self.window.clone();
+        let location_row_widget = location_row.clone();
+        choose_location_button.connect_clicked(move |_| {
+            let dialog = gtk::FileDialog::new();
+            dialog.set_title("Choose unsaved-files location");
+            dialog.set_modal(true);
+            let weak = weak.clone();
+            let location_row = location_row_widget.clone();
+            dialog.select_folder(
+                Some(&location_parent),
+                gio::Cancellable::NONE,
+                move |result| {
+                    let Ok(folder) = result else {
+                        return;
+                    };
+                    let Some(path) = folder.path() else {
+                        return;
+                    };
+                    let Some(editor) = weak.upgrade() else {
+                        return;
+                    };
+                    let path = path.display().to_string();
+                    editor.settings.borrow_mut().unsaved_location = path.clone();
+                    location_row.set_subtitle(&path);
+                    editor.save_settings();
+                },
+            );
         });
 
         let weak = Rc::downgrade(self);
@@ -1259,6 +1487,31 @@ fn theme_name(index: u32) -> &'static str {
         1 => "light",
         2 => "dark",
         _ => "system",
+    }
+}
+
+fn unique_path(directory: &Path, name: &str) -> PathBuf {
+    let candidate = directory.join(name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = Path::new(name);
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("Untitled");
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    let mut index = 2u32;
+    loop {
+        let file_name = match extension {
+            Some(extension) => format!("{stem}-{index}.{extension}"),
+            None => format!("{stem}-{index}"),
+        };
+        let candidate = directory.join(file_name);
+        if !candidate.exists() {
+            return candidate;
+        }
+        index += 1;
     }
 }
 

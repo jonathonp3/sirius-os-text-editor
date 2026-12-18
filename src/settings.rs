@@ -16,6 +16,10 @@ pub struct Settings {
     pub line_numbers: bool,
     pub tab_width: u32,
     pub spellcheck: bool,
+    pub show_overview: bool,
+    pub restore_session: bool,
+    pub save_unsaved_on_close: bool,
+    pub unsaved_location: String,
 }
 
 impl Default for Settings {
@@ -29,6 +33,10 @@ impl Default for Settings {
             line_numbers: true,
             tab_width: 4,
             spellcheck: true,
+            show_overview: true,
+            restore_session: true,
+            save_unsaved_on_close: false,
+            unsaved_location: String::new(),
         }
     }
 }
@@ -79,6 +87,10 @@ mod tests {
         assert!(settings.line_numbers);
         assert_eq!(settings.tab_width, 4);
         assert!(settings.spellcheck);
+        assert!(settings.show_overview);
+        assert!(settings.restore_session);
+        assert!(!settings.save_unsaved_on_close);
+        assert!(settings.unsaved_location.is_empty());
     }
 
     #[test]
@@ -92,6 +104,10 @@ mod tests {
             line_numbers: false,
             tab_width: 2,
             spellcheck: false,
+            show_overview: false,
+            restore_session: false,
+            save_unsaved_on_close: true,
+            unsaved_location: "/tmp/recovery".to_string(),
         };
         let text = serde_json::to_string(&settings).unwrap();
         let parsed: Settings = serde_json::from_str(&text).unwrap();
@@ -103,6 +119,10 @@ mod tests {
         assert_eq!(parsed.line_numbers, settings.line_numbers);
         assert_eq!(parsed.tab_width, settings.tab_width);
         assert_eq!(parsed.spellcheck, settings.spellcheck);
+        assert_eq!(parsed.show_overview, settings.show_overview);
+        assert_eq!(parsed.restore_session, settings.restore_session);
+        assert_eq!(parsed.save_unsaved_on_close, settings.save_unsaved_on_close);
+        assert_eq!(parsed.unsaved_location, settings.unsaved_location);
     }
 
     #[test]
@@ -112,5 +132,7 @@ mod tests {
         assert_eq!(parsed.source_theme, DEFAULT_THEME);
         assert_eq!(parsed.font_size, Settings::default().font_size);
         assert_eq!(parsed.tab_width, Settings::default().tab_width);
+        assert!(parsed.restore_session);
+        assert!(!parsed.save_unsaved_on_close);
     }
 }

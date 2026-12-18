@@ -20,11 +20,19 @@ The application currently provides:
 - Persistent settings for window theme, editor theme, font, wrapping, line numbers, tab width, and spelling
 - Default editor theme: Golden Sand
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
+- Optional overall document map (minimap)
+- Restore Session: reopen tabs, cursor positions, and unsaved drafts at next launch
+- Optional recovery copies of unsaved files to a chosen folder when the app closes
 - An unsaved-change marker in tabs and the window title
 - AppImage packaging and a GitHub release workflow
 
 See [THEME_GUIDE.md](THEME_GUIDE.md) for the GtkSourceView 5 style-scheme
 format, GTK-theme adaptation guidance, and an agent checklist.
+
+When **Restore Session** is enabled, the current tabs and unsaved drafts are
+stored in `~/.local/share/sagitta/session.json`. **Save unsaved files on close**
+is optional and off by default; choose a recovery folder in Settings if you
+want file copies written there before the app exits.
 
 ## Build
 

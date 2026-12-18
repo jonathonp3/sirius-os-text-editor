@@ -6,12 +6,16 @@ use sourceview5 as gsv;
 pub const DEFAULT_THEME: &str = "solarized-light-golden-sand";
 const DEFAULT_XML: &str = include_str!("../themes/solarized-light-golden-sand.xml");
 
-pub fn styles_dir() -> PathBuf {
+pub fn app_data_dir() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
         .unwrap_or_else(|| PathBuf::from(".local/share"));
-    base.join("sagitta").join("styles")
+    base.join("sagitta")
+}
+
+pub fn styles_dir() -> PathBuf {
+    app_data_dir().join("styles")
 }
 
 pub fn manager() -> gsv::StyleSchemeManager {

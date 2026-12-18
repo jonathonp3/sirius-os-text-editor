@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.5" date="2026-12-18">
+      <description><p>Adds an optional overall document map, Restore Session for tabs and unsaved drafts, and optional recovery copies of unsaved files written to a chosen folder on close.</p></description>
+    </release>
     <release version="0.1.4" date="2026-12-18">
       <description><p>Exposes the built-in default as Golden Sand and pins it to the top of the Editor theme list so it is always easy to find.</p></description>
     </release>
