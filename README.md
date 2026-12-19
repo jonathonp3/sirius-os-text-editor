@@ -16,6 +16,7 @@ The application currently provides:
 - GtkSourceView editing with syntax highlighting, line numbers, and language detection
 - New, Open, Save, and Save As actions with keyboard shortcuts
 - Find and replace with case-sensitive and regular-expression modes
+- Command-line `--line` and `--search` jump-to-match support for file-manager integration
 - libspelling spell checking
 - Persistent settings for window theme, editor theme, font, wrapping, line numbers, tab width, and spelling
 - Default editor theme: Golden Sand
@@ -71,6 +72,19 @@ https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest
 
 The release publishes `Sagitta-<version>.AppImage`, its `.zsync`, and a
 SHA-256 checksum.
+
+## Command-line integration
+
+Other Sirius apps, including Vela, can open a text file at a match:
+
+```bash
+sagitta --line 42 --search "needle" FILE
+sagitta --line 42 --search "needle.*target" --regex FILE
+sagitta --search "Needle" --case-sensitive FILE
+```
+
+`--line` is 1-based. `--case-sensitive` and `--regex` apply to `--search`.
+Requests are forwarded to an already-running Sagitta instance.
 
 ## Keyboard shortcuts
 

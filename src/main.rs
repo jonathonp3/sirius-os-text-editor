@@ -29,26 +29,96 @@ fn main() -> gtk::glib::ExitCode {
 
     let application = adw::Application::builder()
         .application_id("org.siriusos.Sagitta")
-        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
+    application.add_main_option(
+        "line",
+        gtk::glib::Char::from(0),
+        gtk::glib::OptionFlags::NONE,
+        gtk::glib::OptionArg::Int,
+        "Open at a 1-based line number",
+        Some("LINE"),
+    );
+    application.add_main_option(
+        "search",
+        gtk::glib::Char::from(0),
+        gtk::glib::OptionFlags::NONE,
+        gtk::glib::OptionArg::String,
+        "Search text to reveal",
+        Some("TEXT"),
+    );
+    application.add_main_option(
+        "case-sensitive",
+        gtk::glib::Char::from(0),
+        gtk::glib::OptionFlags::NONE,
+        gtk::glib::OptionArg::None,
+        "Use case-sensitive search with --search",
+        None,
+    );
+    application.add_main_option(
+        "regex",
+        gtk::glib::Char::from(0),
+        gtk::glib::OptionFlags::NONE,
+        gtk::glib::OptionArg::None,
+        "Treat --search as a regular expression",
+        None,
+    );
 
-    application.connect_activate(|application| {
-        activate(application);
-    });
-    application.connect_open(|application, files, _| {
+    application.connect_command_line(|application, command_line| {
+        let options = command_line.options_dict();
+        let line = options
+            .lookup::<i32>("line")
+            .ok()
+            .flatten()
+            .filter(|line| *line > 0)
+            .map(|line| line as u32);
+        let search = options
+            .lookup::<String>("search")
+            .ok()
+            .flatten()
+            .filter(|text| !text.is_empty());
+        let case_sensitive = options
+            .lookup::<bool>("case-sensitive")
+            .ok()
+            .flatten()
+            .unwrap_or(false);
+        let regex = options
+            .lookup::<bool>("regex")
+            .ok()
+            .flatten()
+            .unwrap_or(false);
         let editor = ensure_editor(application);
-        for path in files.iter().filter_map(|file| file.path()) {
-            editor.open_path(&path);
+        let arguments = command_line.arguments();
+        let mut skip_next = false;
+        for argument in arguments.iter().skip(1) {
+            if skip_next {
+                skip_next = false;
+                continue;
+            }
+            let text = argument.to_string_lossy();
+            if text == "--" {
+                continue;
+            }
+            if text == "--line" || text == "--search" {
+                skip_next = true;
+                continue;
+            }
+            if text.starts_with("--line=")
+                || text.starts_with("--search=")
+                || text == "--case-sensitive"
+                || text == "--regex"
+            {
+                continue;
+            }
+            if let Some(path) = command_line.create_file_for_arg(argument).path() {
+                editor.open_path_at(&path, line, search.as_deref(), case_sensitive, regex);
+            }
         }
         editor.window.present();
+        gtk::glib::ExitCode::SUCCESS
     });
 
     application.run()
-}
-
-fn activate(application: &adw::Application) {
-    let editor = ensure_editor(application);
-    editor.window.present();
 }
 
 fn ensure_editor(application: &adw::Application) -> Rc<Editor> {
@@ -84,6 +154,8 @@ struct Editor {
     theme_manager: gsv::StyleSchemeManager,
     css_provider: gtk::CssProvider,
     search_settings: gsv::SearchSettings,
+    case_button: gtk::ToggleButton,
+    regex_button: gtk::ToggleButton,
     find_revealer: gtk::Revealer,
     find_entry: gtk::SearchEntry,
     replace_entry: gtk::Entry,
@@ -227,6 +299,8 @@ impl Editor {
             theme_manager,
             css_provider,
             search_settings,
+            case_button,
+            regex_button,
             find_revealer,
             find_entry,
             replace_entry,
@@ -286,7 +360,7 @@ impl Editor {
         });
 
         let weak = Rc::downgrade(&editor);
-        case_button.connect_toggled(move |button| {
+        editor.case_button.connect_toggled(move |button| {
             if let Some(editor) = weak.upgrade() {
                 editor
                     .search_settings
@@ -295,7 +369,7 @@ impl Editor {
             }
         });
         let weak = Rc::downgrade(&editor);
-        regex_button.connect_toggled(move |button| {
+        editor.regex_button.connect_toggled(move |button| {
             if let Some(editor) = weak.upgrade() {
                 editor.search_settings.set_regex_enabled(button.is_active());
                 editor.find_next(false);
@@ -692,14 +766,54 @@ impl Editor {
         });
     }
 
-    fn open_path(self: &Rc<Self>, path: &Path) {
+    fn open_path(self: &Rc<Self>, path: &Path) -> Rc<Document> {
         if let Some(document) = self.current_document() {
             if self.is_pristine(&document) {
                 self.load_document(&document, path);
-                return;
+                return document;
             }
         }
-        self.add_document(Some(path));
+        self.add_document(Some(path))
+    }
+
+    fn open_path_at(
+        self: &Rc<Self>,
+        path: &Path,
+        line: Option<u32>,
+        search: Option<&str>,
+        case_sensitive: bool,
+        regex: bool,
+    ) {
+        let document = self.open_path(path);
+        let page = self.notebook.page_num(&document.page);
+        self.notebook.set_current_page(page);
+        self.refresh_current();
+        document.view.grab_focus();
+        if let Some(line) = line {
+            self.reveal_line(&document, line);
+        }
+        if let Some(search) = search {
+            self.case_button.set_active(case_sensitive);
+            self.regex_button.set_active(regex);
+            self.find_entry.set_text(search);
+            self.find_revealer.set_reveal_child(true);
+            self.replace_row.set_visible(false);
+            if let Some(line) = line {
+                self.reveal_line(&document, line);
+            }
+            self.find_next(false);
+        }
+    }
+
+    fn reveal_line(&self, document: &Rc<Document>, line: u32) {
+        let mut iter = document
+            .buffer
+            .iter_at_line(line.saturating_sub(1) as i32)
+            .unwrap_or_else(|| document.buffer.end_iter());
+        document.buffer.place_cursor(&iter);
+        document
+            .view
+            .scroll_to_iter(&mut iter, 0.15, false, 0.0, 0.0);
     }
 
     fn is_pristine(&self, document: &Document) -> bool {
