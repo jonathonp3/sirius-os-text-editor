@@ -14,7 +14,7 @@ The application currently provides:
 - A native GTK4/libadwaita window
 - Tabbed editing with per-tab unsaved state
 - GtkSourceView editing with syntax highlighting, line numbers, and language detection
-- New, Open, Save, and Save As actions with keyboard shortcuts
+- New, Open, Save, Save As, and Print actions with keyboard shortcuts
 - Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` / `Ctrl+Y`)
 - Find and replace with case-sensitive and regular-expression modes
 - Command-line `--line` and `--search` jump-to-match support for file-manager integration
@@ -95,7 +95,10 @@ Requests are forwarded to an already-running Sagitta instance.
 | Ctrl+O | Open document |
 | Ctrl+S | Save |
 | Ctrl+Shift+S | Save As |
+| Ctrl+P | Print |
 | Ctrl+W | Close tab |
+| Ctrl+Z | Undo |
+| Ctrl+Shift+Z / Ctrl+Y | Redo |
 | Ctrl+F | Find |
 | Ctrl+H | Replace |
 | Ctrl+, | Settings |

@@ -191,6 +191,7 @@ impl Editor {
 
         let menu = gio::Menu::new();
         menu.append(Some("Save As…"), Some("win.save-as"));
+        menu.append(Some("Print…"), Some("win.print"));
         menu.append(Some("Find"), Some("win.find"));
         menu.append(Some("Replace"), Some("win.replace"));
         menu.append(Some("Settings"), Some("win.settings"));
@@ -437,6 +438,12 @@ impl Editor {
             },
         );
         let weak = Rc::downgrade(&editor);
+        add_window_action(application, &window, "print", &["<Control>p"], move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.print_current();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
         add_window_action(application, &window, "undo", &["<Control>z"], move || {
             if let Some(editor) = weak.upgrade() {
                 editor.undo_current();
@@ -538,6 +545,55 @@ impl Editor {
     fn current_document(&self) -> Option<Rc<Document>> {
         let index = self.notebook.current_page()? as usize;
         self.documents.borrow().get(index).cloned()
+    }
+
+    fn print_current(self: &Rc<Self>) {
+        let Some(document) = self.current_document() else {
+            self.show_error("Print", "No document is open");
+            return;
+        };
+        let settings = self.settings.borrow().clone();
+        let compositor = gsv::PrintCompositor::new(&document.buffer);
+        compositor.set_wrap_mode(if settings.wrap {
+            gtk::WrapMode::WordChar
+        } else {
+            gtk::WrapMode::None
+        });
+        compositor.set_highlight_syntax(true);
+        compositor.set_print_line_numbers(1);
+        compositor.set_print_header(true);
+        compositor.set_print_footer(true);
+        compositor.set_body_font_name(&format!("{} {}", settings.font, settings.font_size.max(1)));
+        compositor.set_header_font_name(Some("Sans 9"));
+        compositor.set_footer_font_name(Some("Sans 9"));
+
+        let operation = gtk::PrintOperation::new();
+        operation.set_unit(gtk::Unit::Points);
+        let paginate_compositor = compositor.clone();
+        operation.connect_paginate(move |operation, context| {
+            let ok = paginate_compositor.paginate(context);
+            if ok {
+                operation.set_n_pages(paginate_compositor.n_pages());
+            }
+            ok
+        });
+        let draw_compositor = compositor.clone();
+        operation.connect_draw_page(move |_, context, page_nr| {
+            draw_compositor.draw_page(context, page_nr);
+        });
+
+        match operation.run(gtk::PrintOperationAction::PrintDialog, Some(&self.window)) {
+            Ok(gtk::PrintOperationResult::Error) => {
+                if let Some(error) = operation.error() {
+                    self.show_error("Print failed", &error.to_string());
+                }
+            }
+            Ok(gtk::PrintOperationResult::Apply) => {
+                self.status.set_text("Printed document");
+            }
+            Ok(_) => {}
+            Err(error) => self.show_error("Print failed", &error.to_string()),
+        }
     }
 
     fn undo_current(&self) {
