@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.8" date="2026-12-19">
+      <description><p>Add Ctrl+Z undo and Ctrl+Shift+Z/Ctrl+Y redo for document edits.</p></description>
+    </release>
     <release version="0.1.7" date="2026-12-19">
       <description><p>Adds --line and --search command-line options so Vela and other file managers can open a text file at a matching line and reveal the search term, including case-sensitive and regex modes.</p></description>
     </release>

@@ -437,6 +437,24 @@ impl Editor {
             },
         );
         let weak = Rc::downgrade(&editor);
+        add_window_action(application, &window, "undo", &["<Control>z"], move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.undo_current();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        add_window_action(
+            application,
+            &window,
+            "redo",
+            &["<Control><Shift>z", "<Control>y"],
+            move || {
+                if let Some(editor) = weak.upgrade() {
+                    editor.redo_current();
+                }
+            },
+        );
+        let weak = Rc::downgrade(&editor);
         add_window_action(
             application,
             &window,
@@ -520,6 +538,18 @@ impl Editor {
     fn current_document(&self) -> Option<Rc<Document>> {
         let index = self.notebook.current_page()? as usize;
         self.documents.borrow().get(index).cloned()
+    }
+
+    fn undo_current(&self) {
+        if let Some(document) = self.current_document() {
+            document.buffer.undo();
+        }
+    }
+
+    fn redo_current(&self) {
+        if let Some(document) = self.current_document() {
+            document.buffer.redo();
+        }
     }
 
     fn add_document(self: &Rc<Self>, path: Option<&Path>) -> Rc<Document> {

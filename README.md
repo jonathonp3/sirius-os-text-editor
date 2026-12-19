@@ -15,6 +15,7 @@ The application currently provides:
 - Tabbed editing with per-tab unsaved state
 - GtkSourceView editing with syntax highlighting, line numbers, and language detection
 - New, Open, Save, and Save As actions with keyboard shortcuts
+- Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` / `Ctrl+Y`)
 - Find and replace with case-sensitive and regular-expression modes
 - Command-line `--line` and `--search` jump-to-match support for file-manager integration
 - libspelling spell checking
