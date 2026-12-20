@@ -2037,6 +2037,16 @@ fn window_recolor_css(scheme: &gsv::StyleScheme, recolor_headerbar: bool) -> Opt
         css.push_str(";\n@define-color headerbar_fg_color ");
         css.push_str(&css_color(&headerbar_fg));
         css.push_str(";\n");
+        css.push_str("headerbar, .top-bar { background-color: ");
+        css.push_str(&css_color(&headerbar_bg));
+        css.push_str("; color: ");
+        css.push_str(&css_color(&headerbar_fg));
+        css.push_str("; }\n");
+        css.push_str("notebook > header { background-color: ");
+        css.push_str(&css_color(&headerbar_bg));
+        css.push_str("; color: ");
+        css.push_str(&css_color(&headerbar_fg));
+        css.push_str("; }\n");
     } else {
         css.push_str("notebook > header { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n");
     }
