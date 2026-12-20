@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.16" date="2026-12-20">
+      <description><p>Explicitly restore the headerbar/top bar to system headerbar colors when Recolor top bar and tabs is disabled, matching the tab strip behavior.</p></description>
+    </release>
     <release version="0.1.15" date="2026-12-20">
       <description><p>Explicitly recolor the headerbar/top bar and notebook tab strip when Recolor top bar and tabs is enabled, while leaving them on system colors when disabled.</p></description>
     </release>
