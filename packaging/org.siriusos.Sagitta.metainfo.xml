@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.10" date="2026-12-20">
+      <description><p>Add a Settings option to make Sagitta the default GNOME text editor for its supported text and code formats.</p></description>
+    </release>
     <release version="0.1.9" date="2026-12-20">
       <description><p>Add Print for the current document using the system print dialog, with pagination, syntax highlighting, line numbers, headers, and footers.</p></description>
     </release>

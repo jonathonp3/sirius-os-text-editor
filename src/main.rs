@@ -17,6 +17,22 @@ use sourceview5::prelude::*;
 use crate::session::{Session, SessionDocument};
 use crate::settings::Settings;
 
+const TEXT_MIME_TYPES: &[&str] = &[
+    "text/plain",
+    "text/markdown",
+    "text/x-rust",
+    "text/x-csrc",
+    "text/x-chdr",
+    "text/x-python",
+    "application/json",
+    "application/xml",
+    "text/xml",
+    "text/html",
+    "text/css",
+    "text/javascript",
+    "application/x-shellscript",
+];
+
 thread_local! {
     static CURRENT_EDITOR: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
 }
@@ -1417,6 +1433,26 @@ impl Editor {
 
         page.add(&session_group);
 
+        let defaults_group = adw::PreferencesGroup::new();
+        defaults_group.set_title("Default applications");
+        let text_editor_row = adw::ActionRow::new();
+        text_editor_row.set_title("Default text editor");
+        text_editor_row.set_subtitle(&text_editor_default_subtitle());
+        let make_default_button = gtk::Button::with_label("Set as Default");
+        make_default_button.set_valign(gtk::Align::Center);
+        text_editor_row.add_suffix(&make_default_button);
+        let text_editor_row_for_button = text_editor_row.clone();
+        make_default_button.connect_clicked(move |_| match set_sagitta_as_default_text_editor() {
+            Ok(_) => {
+                text_editor_row_for_button.set_subtitle("Currently: Sagitta");
+            }
+            Err(error) => {
+                text_editor_row_for_button.set_subtitle(&format!("Could not set default: {error}"));
+            }
+        });
+        defaults_group.add(&text_editor_row);
+        page.add(&defaults_group);
+
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&page));
@@ -1644,6 +1680,98 @@ impl Editor {
         dialog.set_default_response(Some("close"));
         dialog.set_close_response("close");
         dialog.present(Some(&self.window));
+    }
+}
+
+fn desktop_entry_available(desktop_id: &str) -> bool {
+    gtk::glib::user_data_dir()
+        .join("applications")
+        .join(desktop_id)
+        .exists()
+        || std::path::Path::new("/usr/share/applications")
+            .join(desktop_id)
+            .exists()
+}
+
+fn sagitta_desktop_id() -> Option<String> {
+    for desktop_id in ["org.siriusos.Sagitta.desktop", "sagitta.desktop"] {
+        if desktop_entry_available(desktop_id) {
+            return Some(desktop_id.to_string());
+        }
+    }
+    None
+}
+
+fn current_default_for_mime(mime: &str) -> Option<String> {
+    let output = std::process::Command::new("gio")
+        .args(["mime", mime])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let first_line = text.lines().next()?;
+    let desktop_id = first_line.split('"').nth(1)?;
+    Some(desktop_id.to_string())
+}
+
+fn text_editor_display_name(desktop_id: &str) -> String {
+    match desktop_id {
+        "org.gnome.TextEditor.desktop" | "org.gnome.gedit.desktop" => "Text Editor".to_string(),
+        "sagitta.desktop" | "org.siriusos.Sagitta.desktop" => "Sagitta".to_string(),
+        _ => desktop_id.to_string(),
+    }
+}
+
+fn text_editor_default_subtitle() -> String {
+    match current_default_for_mime("text/plain") {
+        Some(desktop_id) => format!("Currently: {}", text_editor_display_name(&desktop_id)),
+        None => "No default text editor detected".to_string(),
+    }
+}
+
+fn set_mime_default(mime: &str, desktop_id: &str) -> Result<(), String> {
+    if let Ok(output) = std::process::Command::new("gio")
+        .args(["mime", mime, desktop_id])
+        .output()
+    {
+        if output.status.success() {
+            return Ok(());
+        }
+    }
+    match std::process::Command::new("xdg-mime")
+        .args(["default", desktop_id, mime])
+        .output()
+    {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => {
+            let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            Err(if message.is_empty() {
+                format!("could not set {mime}")
+            } else {
+                message
+            })
+        }
+        Err(error) => Err(format!("could not run xdg-mime: {error}")),
+    }
+}
+
+fn set_sagitta_as_default_text_editor() -> Result<String, String> {
+    let desktop_id = sagitta_desktop_id().ok_or_else(|| {
+        "No installed Sagitta desktop entry found; integrate Sagitta with Gearlever first"
+            .to_string()
+    })?;
+    let mut failures = 0;
+    for mime in TEXT_MIME_TYPES {
+        if set_mime_default(mime, &desktop_id).is_err() {
+            failures += 1;
+        }
+    }
+    if failures == 0 {
+        Ok(desktop_id)
+    } else {
+        Err(format!(
+            "could not set {failures} of {} text associations",
+            TEXT_MIME_TYPES.len()
+        ))
     }
 }
 

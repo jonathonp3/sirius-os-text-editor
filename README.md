@@ -22,6 +22,7 @@ The application currently provides:
 - Persistent settings for window theme, editor theme, font, wrapping, line numbers, tab width, and spelling
 - Default editor theme: Golden Sand
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
+- Settings option to make Sagitta the default text editor
 - Optional overall document map (minimap)
 - Restore Session: reopen tabs, cursor positions, and unsaved drafts at next launch
 - Optional recovery copies of unsaved files to a chosen folder when the app closes
