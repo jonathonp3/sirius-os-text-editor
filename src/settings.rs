@@ -23,6 +23,7 @@ pub struct Settings {
     pub spellcheck: bool,
     pub show_overview: bool,
     pub recolor_window: bool,
+    pub recolor_headerbar: bool,
     pub restore_session: bool,
     pub save_unsaved_on_close: bool,
     pub unsaved_location: String,
@@ -46,6 +47,7 @@ impl Default for Settings {
             spellcheck: true,
             show_overview: true,
             recolor_window: true,
+            recolor_headerbar: true,
             restore_session: true,
             save_unsaved_on_close: false,
             unsaved_location: String::new(),
@@ -106,6 +108,7 @@ mod tests {
         assert!(settings.spellcheck);
         assert!(settings.show_overview);
         assert!(settings.recolor_window);
+        assert!(settings.recolor_headerbar);
         assert!(settings.restore_session);
         assert!(!settings.save_unsaved_on_close);
         assert!(settings.unsaved_location.is_empty());
@@ -129,6 +132,7 @@ mod tests {
             spellcheck: false,
             show_overview: false,
             recolor_window: false,
+            recolor_headerbar: false,
             restore_session: false,
             save_unsaved_on_close: true,
             unsaved_location: "/tmp/recovery".to_string(),
@@ -150,6 +154,7 @@ mod tests {
         assert_eq!(parsed.spellcheck, settings.spellcheck);
         assert_eq!(parsed.show_overview, settings.show_overview);
         assert_eq!(parsed.recolor_window, settings.recolor_window);
+        assert_eq!(parsed.recolor_headerbar, settings.recolor_headerbar);
         assert_eq!(parsed.restore_session, settings.restore_session);
         assert_eq!(parsed.save_unsaved_on_close, settings.save_unsaved_on_close);
         assert_eq!(parsed.unsaved_location, settings.unsaved_location);

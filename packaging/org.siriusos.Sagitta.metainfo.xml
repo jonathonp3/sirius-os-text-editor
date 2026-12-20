@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.13" date="2026-12-20">
+      <description><p>Add a Settings switch to keep the headerbar and tab strip on the system theme while the editor and remaining recolored surfaces keep the selected theme palette.</p></description>
+    </release>
     <release version="0.1.12" date="2026-12-20">
       <description><p>Add Settings controls for auto indentation, indent using tabs or spaces, spaces per tab, spaces per indent, line wrap, show right margin, and right-margin column. New defaults are 8 spaces per tab and 8 spaces per indent.</p></description>
     </release>

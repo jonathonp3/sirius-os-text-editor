@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "sagitta"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "gtk4",
  "libadwaita",

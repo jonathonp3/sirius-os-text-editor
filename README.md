@@ -24,6 +24,7 @@ The application currently provides:
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
 - Settings option to make Sagitta the default text editor
 - Window recoloring derived from the selected editor theme, matching GNOME Text Editor’s lighter Golden Sand backgrounds
+- Settings switch to keep the headerbar and tabs on the system theme
 - Optional overall document map (minimap)
 - Restore Session: reopen tabs, cursor positions, and unsaved drafts at next launch
 - Optional recovery copies of unsaved files to a chosen folder when the app closes

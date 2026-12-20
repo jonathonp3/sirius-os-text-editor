@@ -806,7 +806,7 @@ impl Editor {
             .or_else(|| self.theme_manager.scheme(themes::DEFAULT_THEME));
         if settings.recolor_window {
             if let Some(scheme) = selected_scheme.as_ref() {
-                if let Some(recolor) = window_recolor_css(scheme) {
+                if let Some(recolor) = window_recolor_css(scheme, settings.recolor_headerbar) {
                     css.push('\n');
                     css.push_str(&recolor);
                 }
@@ -1387,6 +1387,14 @@ impl Editor {
         recolor_row.set_active(self.settings.borrow().recolor_window);
         appearance.add(&recolor_row);
 
+        let recolor_headerbar_row = adw::SwitchRow::new();
+        recolor_headerbar_row.set_title("Recolor top bar and tabs");
+        recolor_headerbar_row
+            .set_subtitle("Turn off to keep the headerbar and tabs on the system theme");
+        recolor_headerbar_row.set_active(self.settings.borrow().recolor_headerbar);
+        recolor_headerbar_row.set_sensitive(self.settings.borrow().recolor_window);
+        appearance.add(&recolor_headerbar_row);
+
         let import_row = adw::ActionRow::new();
         import_row.set_title("Import custom theme");
         import_row.set_subtitle("Choose a GtkSourceView 5 XML style scheme");
@@ -1626,9 +1634,19 @@ impl Editor {
             }
         });
         let weak = Rc::downgrade(self);
+        let recolor_headerbar_row_for_toggle = recolor_headerbar_row.clone();
         recolor_row.connect_active_notify(move |row| {
             if let Some(editor) = weak.upgrade() {
                 editor.settings.borrow_mut().recolor_window = row.is_active();
+                recolor_headerbar_row_for_toggle.set_sensitive(row.is_active());
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        recolor_headerbar_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().recolor_headerbar = row.is_active();
                 editor.apply_settings();
                 editor.save_settings();
             }
@@ -1958,7 +1976,7 @@ fn css_color(color: &gtk::gdk::RGBA) -> String {
     )
 }
 
-fn window_recolor_css(scheme: &gsv::StyleScheme) -> Option<String> {
+fn window_recolor_css(scheme: &gsv::StyleScheme, recolor_headerbar: bool) -> Option<String> {
     if scheme.name().starts_with("Adwaita") {
         return None;
     }
@@ -2008,15 +2026,18 @@ fn window_recolor_css(scheme: &gsv::StyleScheme) -> Option<String> {
     let accent_color = mix_color(selection_bg, alt, 0.1);
 
     let mut css = String::new();
-    css.push_str("@define-color window_bg_color ");
-    css.push_str(&css_color(&window_bg));
-    css.push_str(";\n@define-color window_fg_color ");
-    css.push_str(&css_color(&window_fg));
-    css.push_str(";\n@define-color headerbar_bg_color ");
-    css.push_str(&css_color(&headerbar_bg));
-    css.push_str(";\n@define-color headerbar_fg_color ");
-    css.push_str(&css_color(&headerbar_fg));
-    css.push_str(";\n@define-color view_bg_color ");
+    if recolor_headerbar {
+        css.push_str("@define-color window_bg_color ");
+        css.push_str(&css_color(&window_bg));
+        css.push_str(";\n@define-color window_fg_color ");
+        css.push_str(&css_color(&window_fg));
+        css.push_str(";\n@define-color headerbar_bg_color ");
+        css.push_str(&css_color(&headerbar_bg));
+        css.push_str(";\n@define-color headerbar_fg_color ");
+        css.push_str(&css_color(&headerbar_fg));
+        css.push_str(";\n");
+    }
+    css.push_str("@define-color view_bg_color ");
     css.push_str(&css_color(&view_bg));
     css.push_str(";\n@define-color view_fg_color ");
     css.push_str(&css_color(&text_fg));
