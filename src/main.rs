@@ -783,10 +783,22 @@ impl Editor {
         adw::StyleManager::default().set_color_scheme(scheme);
 
         let font = settings.font.replace('\\', "\\\\").replace('"', "\\\"");
-        let css = format!(
+        let mut css = format!(
             "textview.sagitta-editor {{ font-family: \"{font}\"; font-size: {}pt; }}",
             settings.font_size.max(1)
         );
+        let selected_scheme = self
+            .theme_manager
+            .scheme(&settings.source_theme)
+            .or_else(|| self.theme_manager.scheme(themes::DEFAULT_THEME));
+        if settings.recolor_window {
+            if let Some(scheme) = selected_scheme.as_ref() {
+                if let Some(recolor) = window_recolor_css(scheme) {
+                    css.push('\n');
+                    css.push_str(&recolor);
+                }
+            }
+        }
         self.css_provider.load_from_string(&css);
 
         for document in self.documents.borrow().iter() {
@@ -1355,6 +1367,13 @@ impl Editor {
         source_theme_row.set_selected(selected_source_theme as u32);
         appearance.add(&source_theme_row);
 
+        let recolor_row = adw::SwitchRow::new();
+        recolor_row.set_title("Recolor window from editor theme");
+        recolor_row
+            .set_subtitle("Derive lighter window and header colors from the selected editor theme");
+        recolor_row.set_active(self.settings.borrow().recolor_window);
+        appearance.add(&recolor_row);
+
         let import_row = adw::ActionRow::new();
         import_row.set_title("Import custom theme");
         import_row.set_subtitle("Choose a GtkSourceView 5 XML style scheme");
@@ -1557,6 +1576,14 @@ impl Editor {
         font_size_row.connect_value_notify(move |row| {
             if let Some(editor) = weak.upgrade() {
                 editor.settings.borrow_mut().font_size = row.value().round().max(1.0) as u32;
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        recolor_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().recolor_window = row.is_active();
                 editor.apply_settings();
                 editor.save_settings();
             }
@@ -1801,6 +1828,133 @@ fn recheck_after_paste(buffer: &gsv::Buffer, adapter: &libspelling::TextBufferAd
             adapter.invalidate_all();
         });
     });
+}
+
+fn scheme_color(
+    scheme: &gsv::StyleScheme,
+    style_id: &str,
+    foreground: bool,
+) -> Option<gtk::gdk::RGBA> {
+    let style = scheme.style(style_id)?;
+    let value = if foreground {
+        style.foreground()?
+    } else {
+        style.background()?
+    };
+    gtk::gdk::RGBA::parse(value.as_str()).ok()
+}
+
+fn mix_color(left: gtk::gdk::RGBA, right: gtk::gdk::RGBA, level: f64) -> gtk::gdk::RGBA {
+    let level = level.clamp(0.0, 1.0) as f32;
+    let keep = 1.0 - level;
+    gtk::gdk::RGBA::new(
+        left.red() * keep + right.red() * level,
+        left.green() * keep + right.green() * level,
+        left.blue() * keep + right.blue() * level,
+        1.0,
+    )
+}
+
+fn css_color(color: &gtk::gdk::RGBA) -> String {
+    format!(
+        "rgba({}, {}, {}, {:.3})",
+        (color.red() * 255.0).round() as u32,
+        (color.green() * 255.0).round() as u32,
+        (color.blue() * 255.0).round() as u32,
+        color.alpha()
+    )
+}
+
+fn window_recolor_css(scheme: &gsv::StyleScheme) -> Option<String> {
+    if scheme.name().starts_with("Adwaita") {
+        return None;
+    }
+    let text_bg = scheme_color(scheme, "text", false)?;
+    let text_fg = scheme_color(scheme, "text", true)?;
+    let selection_bg = scheme_color(scheme, "selection", false).unwrap_or(text_bg);
+    let selection_fg = scheme_color(scheme, "selection", true).unwrap_or(text_fg);
+    let line_bg = scheme_color(scheme, "line-numbers", false).unwrap_or(text_bg);
+    let line_fg = scheme_color(scheme, "line-numbers", true).unwrap_or(text_fg);
+    let white = gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0);
+    let black = gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 1.0);
+    let id = scheme.id().to_ascii_lowercase();
+    let luminance = (0.299 * (text_bg.red() * 255.0).powi(2)
+        + 0.587 * (text_bg.green() * 255.0).powi(2)
+        + 0.114 * (text_bg.blue() * 255.0).powi(2))
+    .sqrt();
+    let is_dark = id.contains("-dark") || luminance <= 127.5;
+    let alt = if is_dark { white } else { black };
+
+    let window_bg = if is_dark {
+        text_bg
+    } else {
+        mix_color(text_bg, text_fg, 0.03)
+    };
+    let window_fg = text_fg;
+    let headerbar_bg = if is_dark {
+        mix_color(text_bg, white, 0.07)
+    } else {
+        mix_color(text_bg, white, 0.25)
+    };
+    let headerbar_fg = text_fg;
+    let view_bg = if is_dark {
+        mix_color(text_bg, black, 0.1)
+    } else {
+        mix_color(text_bg, white, 0.3)
+    };
+    let popover_bg = if is_dark {
+        mix_color(text_bg, white, 0.07)
+    } else {
+        mix_color(text_bg, white, 0.25)
+    };
+    let dialog_bg = if is_dark {
+        mix_color(text_bg, white, 0.07)
+    } else {
+        text_bg
+    };
+    let accent_color = mix_color(selection_bg, alt, 0.1);
+
+    let mut css = String::new();
+    css.push_str("@define-color window_bg_color ");
+    css.push_str(&css_color(&window_bg));
+    css.push_str(";\n@define-color window_fg_color ");
+    css.push_str(&css_color(&window_fg));
+    css.push_str(";\n@define-color headerbar_bg_color ");
+    css.push_str(&css_color(&headerbar_bg));
+    css.push_str(";\n@define-color headerbar_fg_color ");
+    css.push_str(&css_color(&headerbar_fg));
+    css.push_str(";\n@define-color view_bg_color ");
+    css.push_str(&css_color(&view_bg));
+    css.push_str(";\n@define-color view_fg_color ");
+    css.push_str(&css_color(&text_fg));
+    css.push_str(";\n@define-color sidebar_bg_color ");
+    css.push_str(&css_color(&line_bg));
+    css.push_str(";\n@define-color sidebar_fg_color ");
+    css.push_str(&css_color(&line_fg));
+    css.push_str(";\n@define-color popover_bg_color ");
+    css.push_str(&css_color(&popover_bg));
+    css.push_str(";\n@define-color popover_fg_color ");
+    css.push_str(&css_color(&text_fg));
+    css.push_str(";\n@define-color dialog_bg_color ");
+    css.push_str(&css_color(&dialog_bg));
+    css.push_str(";\n@define-color dialog_fg_color ");
+    css.push_str(&css_color(&text_fg));
+    css.push_str(";\n@define-color accent_bg_color ");
+    css.push_str(&css_color(&selection_bg));
+    css.push_str(";\n@define-color accent_fg_color ");
+    css.push_str(&css_color(&selection_fg));
+    css.push_str(";\n@define-color accent_color ");
+    css.push_str(&css_color(&accent_color));
+    css.push_str(";\n@define-color card_bg_color rgba(255, 255, 255, 0.8);\n");
+    css.push_str("@define-color card_fg_color @window_fg_color;\n");
+    css.push_str("@define-color headerbar_border_color @window_fg_color;\n");
+    css.push_str("@define-color popover_fg_color @window_fg_color;\n");
+    css.push_str("@define-color dialog_fg_color @window_fg_color;\n");
+    css.push_str("@define-color dark_fill_bg_color @headerbar_bg_color;\n");
+    css.push_str("@define-color sidebar_backdrop_color @window_bg_color;\n");
+    css.push_str("@define-color sidebar_fg_color @window_fg_color;\n");
+    css.push_str("@define-color view_fg_color @window_fg_color;\n");
+    Some(css)
 }
 
 fn theme_index(theme: &str) -> u32 {

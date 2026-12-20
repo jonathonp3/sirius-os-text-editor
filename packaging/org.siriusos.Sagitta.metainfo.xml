@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.11" date="2026-12-20">
+      <description><p>Recolor the window from the selected editor theme by default, matching GNOME Text Editor's lighter Golden Sand surfaces. Adds a Settings switch to control it.</p></description>
+    </release>
     <release version="0.1.10" date="2026-12-20">
       <description><p>Add a Settings option to make Sagitta the default GNOME text editor for its supported text and code formats.</p></description>
     </release>

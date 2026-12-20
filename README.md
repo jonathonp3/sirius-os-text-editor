@@ -19,10 +19,11 @@ The application currently provides:
 - Find and replace with case-sensitive and regular-expression modes
 - Command-line `--line` and `--search` jump-to-match support for file-manager integration
 - libspelling spell checking
-- Persistent settings for window theme, editor theme, font, wrapping, line numbers, tab width, and spelling
+- Persistent settings for window theme, editor theme, font, wrapping, line numbers, tab width, spelling, and window recoloring
 - Default editor theme: Golden Sand
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
 - Settings option to make Sagitta the default text editor
+- Window recoloring derived from the selected editor theme, matching GNOME Text Editor’s lighter Golden Sand backgrounds
 - Optional overall document map (minimap)
 - Restore Session: reopen tabs, cursor positions, and unsaved drafts at next launch
 - Optional recovery copies of unsaved files to a chosen folder when the app closes
