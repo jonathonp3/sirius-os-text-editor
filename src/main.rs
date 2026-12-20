@@ -284,6 +284,7 @@ impl Editor {
         status.set_margin_start(12);
         status.set_margin_end(12);
         status.add_css_class("dim-label");
+        status.add_css_class("sagitta-statusbar");
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&find_revealer);
@@ -1388,9 +1389,10 @@ impl Editor {
         appearance.add(&recolor_row);
 
         let recolor_headerbar_row = adw::SwitchRow::new();
-        recolor_headerbar_row.set_title("Recolor top bar and tabs");
-        recolor_headerbar_row
-            .set_subtitle("Turn off to keep the headerbar and tabs on the system theme");
+        recolor_headerbar_row.set_title("Recolor bars and tabs");
+        recolor_headerbar_row.set_subtitle(
+            "Headerbar, tab strip, and document path bar; turn off to keep them system themed",
+        );
         recolor_headerbar_row.set_active(self.settings.borrow().recolor_headerbar);
         recolor_headerbar_row.set_sensitive(self.settings.borrow().recolor_window);
         appearance.add(&recolor_headerbar_row);
@@ -2053,6 +2055,9 @@ fn window_recolor_css(scheme: &gsv::StyleScheme, recolor_headerbar: bool) -> Opt
         );
         css.push_str(
             "notebook > header { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n",
+        );
+        css.push_str(
+            "label.sagitta-statusbar { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n",
         );
     }
     css.push_str("@define-color view_bg_color ");
