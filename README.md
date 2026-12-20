@@ -19,7 +19,7 @@ The application currently provides:
 - Find and replace with case-sensitive and regular-expression modes
 - Command-line `--line` and `--search` jump-to-match support for file-manager integration
 - libspelling spell checking
-- Persistent settings for window theme, editor theme, font, wrapping, line numbers, tab width, spelling, and window recoloring
+- Persistent settings for window theme, editor theme, font, auto indentation, tabs/spaces, spaces per tab, spaces per indent, line wrap, right margin, line numbers, spelling, and window recoloring
 - Default editor theme: Golden Sand
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
 - Settings option to make Sagitta the default text editor

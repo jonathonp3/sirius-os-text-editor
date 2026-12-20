@@ -758,7 +758,20 @@ impl Editor {
             gtk::WrapMode::None
         });
         document.view.set_show_line_numbers(settings.line_numbers);
+        document.view.set_auto_indent(settings.auto_indent);
+        document
+            .view
+            .set_insert_spaces_instead_of_tabs(settings.indent_style == "spaces");
         document.view.set_tab_width(settings.tab_width.max(1));
+        document
+            .view
+            .set_indent_width(settings.indent_width.max(1) as i32);
+        document
+            .view
+            .set_show_right_margin(settings.show_right_margin);
+        document
+            .view
+            .set_right_margin_position(settings.right_margin_position.max(1));
         document.map.set_visible(settings.show_overview);
         document
             .spell_adapter
@@ -1397,10 +1410,47 @@ impl Editor {
         let editor_group = adw::PreferencesGroup::new();
         editor_group.set_title("Editor");
 
+        let auto_indent_row = adw::SwitchRow::new();
+        auto_indent_row.set_title("Auto indentation");
+        auto_indent_row.set_active(self.settings.borrow().auto_indent);
+        editor_group.add(&auto_indent_row);
+
+        let indent_style_row = adw::ComboRow::new();
+        indent_style_row.set_title("Indent using");
+        let indent_styles = gtk::StringList::new(&["Tabs", "Spaces"]);
+        indent_style_row.set_model(Some(&indent_styles));
+        indent_style_row.set_selected(if self.settings.borrow().indent_style == "spaces" {
+            1
+        } else {
+            0
+        });
+        editor_group.add(&indent_style_row);
+
+        let tab_width_row = adw::SpinRow::with_range(1.0, 32.0, 1.0);
+        tab_width_row.set_title("Spaces per tab");
+        tab_width_row.set_value(self.settings.borrow().tab_width as f64);
+        editor_group.add(&tab_width_row);
+
+        let indent_width_row = adw::SpinRow::with_range(1.0, 32.0, 1.0);
+        indent_width_row.set_title("Spaces per indent");
+        indent_width_row.set_value(self.settings.borrow().indent_width as f64);
+        editor_group.add(&indent_width_row);
+
         let wrap_row = adw::SwitchRow::new();
-        wrap_row.set_title("Wrap long lines");
+        wrap_row.set_title("Line wrap");
         wrap_row.set_active(self.settings.borrow().wrap);
         editor_group.add(&wrap_row);
+
+        let right_margin_row = adw::SwitchRow::new();
+        right_margin_row.set_title("Show right margin");
+        right_margin_row.set_active(self.settings.borrow().show_right_margin);
+        editor_group.add(&right_margin_row);
+
+        let right_margin_position_row = adw::SpinRow::with_range(40.0, 200.0, 1.0);
+        right_margin_position_row.set_title("Right margin column");
+        right_margin_position_row.set_value(self.settings.borrow().right_margin_position as f64);
+        right_margin_position_row.set_sensitive(self.settings.borrow().show_right_margin);
+        editor_group.add(&right_margin_position_row);
 
         let lines_row = adw::SwitchRow::new();
         lines_row.set_title("Show line numbers");
@@ -1411,11 +1461,6 @@ impl Editor {
         overview_row.set_title("Display overall map");
         overview_row.set_active(self.settings.borrow().show_overview);
         editor_group.add(&overview_row);
-
-        let tab_width_row = adw::SpinRow::with_range(1.0, 16.0, 1.0);
-        tab_width_row.set_title("Tab width");
-        tab_width_row.set_value(self.settings.borrow().tab_width as f64);
-        editor_group.add(&tab_width_row);
 
         let spell_row = adw::SwitchRow::new();
         spell_row.set_title("Spell checking");
@@ -1589,6 +1634,62 @@ impl Editor {
             }
         });
         let weak = Rc::downgrade(self);
+        auto_indent_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().auto_indent = row.is_active();
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        indent_style_row.connect_selected_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                let style = if row.selected() == 1 {
+                    "spaces"
+                } else {
+                    "tabs"
+                };
+                editor.settings.borrow_mut().indent_style = style.to_string();
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        tab_width_row.connect_value_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().tab_width = row.value().round().max(1.0) as u32;
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        indent_width_row.connect_value_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().indent_width = row.value().round().max(1.0) as u32;
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        let right_margin_position_row_for_toggle = right_margin_position_row.clone();
+        right_margin_row.connect_active_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().show_right_margin = row.is_active();
+                right_margin_position_row_for_toggle.set_sensitive(row.is_active());
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        right_margin_position_row.connect_value_notify(move |row| {
+            if let Some(editor) = weak.upgrade() {
+                editor.settings.borrow_mut().right_margin_position =
+                    row.value().round().max(1.0) as u32;
+                editor.apply_settings();
+                editor.save_settings();
+            }
+        });
+        let weak = Rc::downgrade(self);
         wrap_row.connect_active_notify(move |row| {
             if let Some(editor) = weak.upgrade() {
                 editor.settings.borrow_mut().wrap = row.is_active();
@@ -1608,14 +1709,6 @@ impl Editor {
         overview_row.connect_active_notify(move |row| {
             if let Some(editor) = weak.upgrade() {
                 editor.settings.borrow_mut().show_overview = row.is_active();
-                editor.apply_settings();
-                editor.save_settings();
-            }
-        });
-        let weak = Rc::downgrade(self);
-        tab_width_row.connect_value_notify(move |row| {
-            if let Some(editor) = weak.upgrade() {
-                editor.settings.borrow_mut().tab_width = row.value().round().max(1.0) as u32;
                 editor.apply_settings();
                 editor.save_settings();
             }

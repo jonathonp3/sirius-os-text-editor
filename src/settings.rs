@@ -15,6 +15,11 @@ pub struct Settings {
     pub wrap: bool,
     pub line_numbers: bool,
     pub tab_width: u32,
+    pub indent_width: u32,
+    pub indent_style: String,
+    pub auto_indent: bool,
+    pub show_right_margin: bool,
+    pub right_margin_position: u32,
     pub spellcheck: bool,
     pub show_overview: bool,
     pub recolor_window: bool,
@@ -32,7 +37,12 @@ impl Default for Settings {
             font_size: 14,
             wrap: true,
             line_numbers: true,
-            tab_width: 4,
+            tab_width: 8,
+            indent_width: 8,
+            indent_style: "tabs".to_string(),
+            auto_indent: true,
+            show_right_margin: false,
+            right_margin_position: 80,
             spellcheck: true,
             show_overview: true,
             recolor_window: true,
@@ -87,7 +97,12 @@ mod tests {
         assert_eq!(settings.font_size, 14);
         assert!(settings.wrap);
         assert!(settings.line_numbers);
-        assert_eq!(settings.tab_width, 4);
+        assert_eq!(settings.tab_width, 8);
+        assert_eq!(settings.indent_width, 8);
+        assert_eq!(settings.indent_style, "tabs");
+        assert!(settings.auto_indent);
+        assert!(!settings.show_right_margin);
+        assert_eq!(settings.right_margin_position, 80);
         assert!(settings.spellcheck);
         assert!(settings.show_overview);
         assert!(settings.recolor_window);
@@ -106,6 +121,11 @@ mod tests {
             wrap: false,
             line_numbers: false,
             tab_width: 2,
+            indent_width: 6,
+            indent_style: "spaces".to_string(),
+            auto_indent: false,
+            show_right_margin: true,
+            right_margin_position: 100,
             spellcheck: false,
             show_overview: false,
             recolor_window: false,
@@ -122,6 +142,11 @@ mod tests {
         assert_eq!(parsed.wrap, settings.wrap);
         assert_eq!(parsed.line_numbers, settings.line_numbers);
         assert_eq!(parsed.tab_width, settings.tab_width);
+        assert_eq!(parsed.indent_width, settings.indent_width);
+        assert_eq!(parsed.indent_style, settings.indent_style);
+        assert_eq!(parsed.auto_indent, settings.auto_indent);
+        assert_eq!(parsed.show_right_margin, settings.show_right_margin);
+        assert_eq!(parsed.right_margin_position, settings.right_margin_position);
         assert_eq!(parsed.spellcheck, settings.spellcheck);
         assert_eq!(parsed.show_overview, settings.show_overview);
         assert_eq!(parsed.recolor_window, settings.recolor_window);
