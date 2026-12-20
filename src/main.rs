@@ -2026,16 +2026,19 @@ fn window_recolor_css(scheme: &gsv::StyleScheme, recolor_headerbar: bool) -> Opt
     let accent_color = mix_color(selection_bg, alt, 0.1);
 
     let mut css = String::new();
+    css.push_str("@define-color window_bg_color ");
+    css.push_str(&css_color(&window_bg));
+    css.push_str(";\n@define-color window_fg_color ");
+    css.push_str(&css_color(&window_fg));
+    css.push_str(";\n");
     if recolor_headerbar {
-        css.push_str("@define-color window_bg_color ");
-        css.push_str(&css_color(&window_bg));
-        css.push_str(";\n@define-color window_fg_color ");
-        css.push_str(&css_color(&window_fg));
-        css.push_str(";\n@define-color headerbar_bg_color ");
+        css.push_str("@define-color headerbar_bg_color ");
         css.push_str(&css_color(&headerbar_bg));
         css.push_str(";\n@define-color headerbar_fg_color ");
         css.push_str(&css_color(&headerbar_fg));
         css.push_str(";\n");
+    } else {
+        css.push_str("notebook > header { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n");
     }
     css.push_str("@define-color view_bg_color ");
     css.push_str(&css_color(&view_bg));

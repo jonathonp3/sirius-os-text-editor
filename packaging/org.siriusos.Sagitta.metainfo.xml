@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.14" date="2026-12-20">
+      <description><p>Keep the headerbar and notebook tab strip on the system theme when Recolor top bar and tabs is disabled, while the window body and editor remain recolored.</p></description>
+    </release>
     <release version="0.1.13" date="2026-12-20">
       <description><p>Add a Settings switch to keep the headerbar and tab strip on the system theme while the editor and remaining recolored surfaces keep the selected theme palette.</p></description>
     </release>
