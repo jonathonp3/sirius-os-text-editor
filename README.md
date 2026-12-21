@@ -69,7 +69,11 @@ cargo build --locked
 
 ## Install
 
-Download the latest AppImage from:
+Gearlever is the supported way to install and update Sagitta. See
+[docs/gearlever-releases.md](docs/gearlever-releases.md) for the release
+contract and update procedure.
+
+For manual testing, download the latest AppImage from:
 
 ```text
 https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest
