@@ -1,3 +1,4 @@
+mod clipboard;
 mod session;
 mod settings;
 mod themes;
@@ -268,6 +269,7 @@ impl Editor {
         replace_row.set_visible(false);
 
         let find_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        find_content.add_css_class("sagitta-searchbar");
         find_content.append(&find_row);
         find_content.append(&replace_row);
         find_revealer.set_child(Some(&find_content));
@@ -425,11 +427,17 @@ impl Editor {
         });
 
         let weak = Rc::downgrade(&editor);
-        add_window_action(application, &window, "new", &["<Control>n"], move || {
-            if let Some(editor) = weak.upgrade() {
-                editor.new_document();
-            }
-        });
+        add_window_action(
+            application,
+            &window,
+            "new",
+            &["<Control>n", "<Control>t"],
+            move || {
+                if let Some(editor) = weak.upgrade() {
+                    editor.new_document();
+                }
+            },
+        );
         let weak = Rc::downgrade(&editor);
         add_window_action(application, &window, "open", &["<Control>o"], move || {
             if let Some(editor) = weak.upgrade() {
@@ -655,6 +663,7 @@ impl Editor {
         spell_adapter.set_enabled(spell_checker.language().is_some());
         spell_adapter.invalidate_all();
         recheck_after_paste(&buffer, &spell_adapter);
+        clipboard::install_paste_handler(&view, &buffer, &spell_adapter);
         view.set_extra_menu(Some(&spell_adapter.menu_model()));
         view.insert_action_group("spelling", Some(&spell_adapter));
 
@@ -1391,7 +1400,7 @@ impl Editor {
         let recolor_headerbar_row = adw::SwitchRow::new();
         recolor_headerbar_row.set_title("Recolor bars and tabs");
         recolor_headerbar_row.set_subtitle(
-            "Headerbar, tab strip, and document path bar; turn off to keep them system themed",
+            "Headerbar, tab strip, search bar, and document path bar; turn off to keep them system themed",
         );
         recolor_headerbar_row.set_active(self.settings.borrow().recolor_headerbar);
         recolor_headerbar_row.set_sensitive(self.settings.borrow().recolor_window);
@@ -2049,6 +2058,11 @@ fn window_recolor_css(scheme: &gsv::StyleScheme, recolor_headerbar: bool) -> Opt
         css.push_str("; color: ");
         css.push_str(&css_color(&headerbar_fg));
         css.push_str("; }\n");
+        css.push_str(".sagitta-searchbar { background-color: ");
+        css.push_str(&css_color(&headerbar_bg));
+        css.push_str("; color: ");
+        css.push_str(&css_color(&headerbar_fg));
+        css.push_str("; }\n");
     } else {
         css.push_str(
             "headerbar, .top-bar { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n",
@@ -2058,6 +2072,9 @@ fn window_recolor_css(scheme: &gsv::StyleScheme, recolor_headerbar: bool) -> Opt
         );
         css.push_str(
             "label.sagitta-statusbar { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n",
+        );
+        css.push_str(
+            ".sagitta-searchbar { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n",
         );
     }
     css.push_str("@define-color view_bg_color ");

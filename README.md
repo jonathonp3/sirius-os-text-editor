@@ -14,7 +14,8 @@ The application currently provides:
 - A native GTK4/libadwaita window
 - Tabbed editing with per-tab unsaved state
 - GtkSourceView editing with syntax highlighting, line numbers, and language detection
-- New, Open, Save, Save As, and Print actions with keyboard shortcuts
+- New tab (`Ctrl+T`), new document (`Ctrl+N`), Open, Save, Save As, and Print actions with keyboard shortcuts
+- Paste file and folder paths copied from a file manager
 - Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` / `Ctrl+Y`)
 - Find and replace with case-sensitive and regular-expression modes
 - Command-line `--line` and `--search` jump-to-match support for file-manager integration
@@ -24,7 +25,7 @@ The application currently provides:
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
 - Settings option to make Sagitta the default text editor
 - Window recoloring derived from the selected editor theme, matching GNOME Text Editor’s lighter Golden Sand backgrounds
-- Settings switch to keep the headerbar/top bar, tabs, and document-path status bar on the system theme while the window body remains recolored
+- Settings switch to keep the headerbar/top bar, tabs, search bar, and document-path status bar on the system theme while the window body remains recolored
 - Optional overall document map (minimap)
 - Restore Session: reopen tabs, cursor positions, and unsaved drafts at next launch
 - Optional recovery copies of unsaved files to a chosen folder when the app closes
@@ -94,6 +95,7 @@ Requests are forwarded to an already-running Sagitta instance.
 
 | Shortcut | Action |
 | --- | --- |
+| Ctrl+T | New tab |
 | Ctrl+N | New document |
 | Ctrl+O | Open document |
 | Ctrl+S | Save |
