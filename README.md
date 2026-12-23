@@ -7,7 +7,7 @@ the native stack used by Altair and Vega.
 Sagitta is a constellation near Aquila, keeping the name in the same sky
 region as Altair while staying distinct from the existing Sirius app names.
 
-**Download:** [Sagitta 0.1.18 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.18.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
+**Download:** [Sagitta 0.1.19 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.19.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
 
 ## Status
 
