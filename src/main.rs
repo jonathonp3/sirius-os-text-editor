@@ -807,7 +807,18 @@ impl Editor {
 
         let font = settings.font.replace('\\', "\\\\").replace('"', "\\\"");
         let mut css = format!(
-            "textview.sagitta-editor {{ font-family: \"{font}\"; font-size: {}pt; }}",
+            "textview.sagitta-editor {{ font-family: \"{font}\"; font-size: {}pt; }}\n\
+             notebook > header > tabs > tab {{\n\
+               border: 1px solid alpha(@window_fg_color, 0.25);\n\
+               border-radius: 6px;\n\
+               margin: 2px 3px;\n\
+               padding: 2px 6px;\n\
+               background-color: alpha(@window_fg_color, 0.04);\n\
+             }}\n\
+             notebook > header > tabs > tab:checked {{\n\
+               border-color: alpha(@accent_color, 0.8);\n\
+               background-color: alpha(@accent_bg_color, 0.14);\n\
+             }}",
             settings.font_size.max(1)
         );
         let selected_scheme = self
@@ -831,6 +842,20 @@ impl Editor {
 
     fn save_settings(&self) {
         self.settings.borrow().save();
+    }
+
+    fn remember_save_directory(&self, path: &Path) {
+        let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        else {
+            return;
+        };
+        let parent = parent.to_string_lossy().to_string();
+        if self.settings.borrow().last_save_directory != parent {
+            self.settings.borrow_mut().last_save_directory = parent;
+            self.save_settings();
+        }
     }
 
     fn refresh_titles(&self) {
@@ -879,14 +904,19 @@ impl Editor {
         let dialog = gtk::FileDialog::new();
         dialog.set_title("Open document");
         dialog.set_modal(true);
-        if let Some(parent) = self.current_document().and_then(|document| {
-            document
-                .path
-                .borrow()
-                .as_ref()
-                .and_then(|path| path.parent())
-                .map(Path::to_path_buf)
-        }) {
+        let initial = self
+            .current_document()
+            .and_then(|document| {
+                document
+                    .path
+                    .borrow()
+                    .as_ref()
+                    .and_then(|path| path.parent())
+                    .filter(|parent| parent.is_dir())
+                    .map(Path::to_path_buf)
+            })
+            .or_else(|| remembered_save_directory(&self.settings.borrow()));
+        if let Some(parent) = initial {
             dialog.set_initial_folder(Some(&gio::File::for_path(parent)));
         }
         let weak = Rc::downgrade(self);
@@ -1016,12 +1046,15 @@ impl Editor {
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_else(|| "Untitled.txt".to_string());
         dialog.set_initial_name(Some(&name));
-        if let Some(parent) = document
+        let initial = document
             .path
             .borrow()
             .as_ref()
             .and_then(|path| path.parent())
-        {
+            .filter(|parent| parent.is_dir())
+            .map(Path::to_path_buf)
+            .or_else(|| remembered_save_directory(&self.settings.borrow()));
+        if let Some(parent) = initial {
             dialog.set_initial_folder(Some(&gio::File::for_path(parent)));
         }
         let weak = Rc::downgrade(self);
@@ -1053,6 +1086,7 @@ impl Editor {
                 );
                 document.buffer.set_modified(false);
                 document.search_context.borrow_mut().take();
+                self.remember_save_directory(path);
                 self.refresh_titles();
             }
             Err(error) => {
@@ -2127,6 +2161,15 @@ fn theme_name(index: u32) -> &'static str {
     }
 }
 
+fn remembered_save_directory(settings: &Settings) -> Option<PathBuf> {
+    let value = settings.last_save_directory.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(value);
+    path.is_dir().then_some(path)
+}
+
 fn unique_path(directory: &Path, name: &str) -> PathBuf {
     let candidate = directory.join(name);
     if !candidate.exists() {
@@ -2163,4 +2206,24 @@ fn add_window_action(
     action.connect_activate(move |_, _| callback());
     window.add_action(&action);
     application.set_accels_for_action(&format!("win.{name}"), accels);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remembered_save_directory_requires_an_existing_directory() {
+        let mut settings = Settings::default();
+        assert!(remembered_save_directory(&settings).is_none());
+
+        settings.last_save_directory = std::env::temp_dir().to_string_lossy().to_string();
+        assert_eq!(
+            remembered_save_directory(&settings),
+            Some(std::env::temp_dir())
+        );
+
+        settings.last_save_directory = "/sagitta/does-not-exist".to_string();
+        assert!(remembered_save_directory(&settings).is_none());
+    }
 }

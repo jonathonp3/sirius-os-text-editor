@@ -7,7 +7,7 @@ the native stack used by Altair and Vega.
 Sagitta is a constellation near Aquila, keeping the name in the same sky
 region as Altair while staying distinct from the existing Sirius app names.
 
-**Download:** [Sagitta 0.1.19 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.19.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
+**Download:** [Sagitta 0.1.20 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.20.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
 
 ## Status
 
@@ -17,6 +17,7 @@ The application currently provides:
 - Tabbed editing with per-tab unsaved state
 - GtkSourceView editing with syntax highlighting, line numbers, and language detection
 - New tab (`Ctrl+T`), new document (`Ctrl+N`), Open, Save, Save As, and Print actions with keyboard shortcuts
+- Remember the last Save/Save As folder across sessions for new documents and dialogs
 - Paste file and folder paths copied from a file manager
 - Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` / `Ctrl+Y`)
 - Find and replace with case-sensitive and regular-expression modes
@@ -32,6 +33,7 @@ The application currently provides:
 - Restore Session: reopen tabs, cursor positions, and unsaved drafts at next launch
 - Optional recovery copies of unsaved files to a chosen folder when the app closes
 - An unsaved-change marker in tabs and the window title
+- Visible borders and spacing around editor tabs so each tab is distinguishable
 - AppImage packaging and a GitHub release workflow
 
 See [THEME_GUIDE.md](THEME_GUIDE.md) for the GtkSourceView 5 style-scheme

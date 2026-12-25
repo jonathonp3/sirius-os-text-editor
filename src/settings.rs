@@ -27,6 +27,7 @@ pub struct Settings {
     pub restore_session: bool,
     pub save_unsaved_on_close: bool,
     pub unsaved_location: String,
+    pub last_save_directory: String,
 }
 
 impl Default for Settings {
@@ -51,6 +52,7 @@ impl Default for Settings {
             restore_session: true,
             save_unsaved_on_close: false,
             unsaved_location: String::new(),
+            last_save_directory: String::new(),
         }
     }
 }
@@ -112,6 +114,7 @@ mod tests {
         assert!(settings.restore_session);
         assert!(!settings.save_unsaved_on_close);
         assert!(settings.unsaved_location.is_empty());
+        assert!(settings.last_save_directory.is_empty());
     }
 
     #[test]
@@ -136,6 +139,7 @@ mod tests {
             restore_session: false,
             save_unsaved_on_close: true,
             unsaved_location: "/tmp/recovery".to_string(),
+            last_save_directory: "/tmp/saves".to_string(),
         };
         let text = serde_json::to_string(&settings).unwrap();
         let parsed: Settings = serde_json::from_str(&text).unwrap();
@@ -158,6 +162,7 @@ mod tests {
         assert_eq!(parsed.restore_session, settings.restore_session);
         assert_eq!(parsed.save_unsaved_on_close, settings.save_unsaved_on_close);
         assert_eq!(parsed.unsaved_location, settings.unsaved_location);
+        assert_eq!(parsed.last_save_directory, settings.last_save_directory);
     }
 
     #[test]
@@ -169,5 +174,6 @@ mod tests {
         assert_eq!(parsed.tab_width, Settings::default().tab_width);
         assert!(parsed.restore_session);
         assert!(!parsed.save_unsaved_on_close);
+        assert!(parsed.last_save_directory.is_empty());
     }
 }
