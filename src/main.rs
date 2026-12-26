@@ -6,6 +6,7 @@ mod themes;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::SystemTime;
 
 use gtk4 as gtk;
 use gtk4::gio;
@@ -158,6 +159,7 @@ struct Document {
     search_context: RefCell<Option<gsv::SearchContext>>,
     spell_checker: libspelling::Checker,
     spell_adapter: libspelling::TextBufferAdapter,
+    last_seen_mtime: RefCell<Option<SystemTime>>,
 }
 
 struct Editor {
@@ -550,6 +552,15 @@ impl Editor {
         });
 
         editor.apply_settings();
+
+        let weak = Rc::downgrade(&editor);
+        gtk::glib::timeout_add_seconds_local(2, move || {
+            if let Some(editor) = weak.upgrade() {
+                editor.check_external_changes();
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+
         let restored = editor
             .settings
             .borrow()
@@ -732,6 +743,7 @@ impl Editor {
             search_context: RefCell::new(None),
             spell_checker,
             spell_adapter,
+            last_seen_mtime: RefCell::new(None),
         });
         self.documents.borrow_mut().push(document.clone());
         self.apply_document_settings(&document);
@@ -1002,6 +1014,7 @@ impl Editor {
                 document.buffer.set_modified(false);
                 document.buffer.place_cursor(&document.buffer.start_iter());
                 document.search_context.borrow_mut().take();
+                self.record_mtime(document, path);
                 self.refresh_titles();
             }
             Err(error) => {
@@ -1011,6 +1024,65 @@ impl Editor {
                 );
             }
         }
+    }
+
+    fn record_mtime(&self, document: &Document, path: &Path) {
+        let mtime = std::fs::metadata(path)
+            .ok()
+            .and_then(|metadata| metadata.modified().ok());
+        *document.last_seen_mtime.borrow_mut() = mtime;
+    }
+
+    fn check_external_changes(self: &Rc<Self>) {
+        let documents = self.documents.borrow().clone();
+        for document in documents {
+            let Some(path) = document.path.borrow().clone() else {
+                continue;
+            };
+            let Some(mtime) = *document.last_seen_mtime.borrow() else {
+                continue;
+            };
+            let Ok(metadata) = std::fs::metadata(&path) else {
+                continue;
+            };
+            let Ok(current) = metadata.modified() else {
+                continue;
+            };
+            if current == mtime {
+                continue;
+            }
+            if document.buffer.is_modified() {
+                self.prompt_reload(&document, &path);
+            } else {
+                self.load_document(&document, &path);
+            }
+        }
+    }
+
+    fn prompt_reload(self: &Rc<Self>, document: &Rc<Document>, path: &Path) {
+        let dialog = adw::AlertDialog::builder()
+            .heading("File changed on disk")
+            .body(format!(
+                "{} was modified outside of Sagitta. Reload it and lose your unsaved changes?",
+                document_name(document)
+            ))
+            .build();
+        dialog.add_response("keep", "Keep my changes");
+        dialog.add_response("reload", "Reload");
+        dialog.set_response_appearance("reload", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("keep"));
+        dialog.set_close_response("keep");
+        let weak = Rc::downgrade(self);
+        let document = document.clone();
+        let path = path.to_path_buf();
+        dialog.connect_response(None, move |_, response| {
+            if response == "reload" {
+                if let Some(editor) = weak.upgrade() {
+                    editor.load_document(&document, &path);
+                }
+            }
+        });
+        dialog.present(Some(&self.window));
     }
 
     fn save_current(self: &Rc<Self>) {
@@ -1086,6 +1158,7 @@ impl Editor {
                 );
                 document.buffer.set_modified(false);
                 document.search_context.borrow_mut().take();
+                self.record_mtime(document, path);
                 self.remember_save_directory(path);
                 self.refresh_titles();
             }
@@ -1199,6 +1272,9 @@ impl Editor {
                 let has_path = document.path.borrow().is_some();
                 document.buffer.set_text(&draft);
                 document.buffer.set_modified(has_path || !draft.is_empty());
+                if let Some(path) = &entry.path {
+                    self.record_mtime(&document, path);
+                }
             } else if let Some(path) = &entry.path {
                 self.load_document(&document, path);
             }

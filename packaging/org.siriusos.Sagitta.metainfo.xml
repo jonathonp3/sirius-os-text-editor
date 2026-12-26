@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.21" date="2026-12-26">
+      <description><p>Detect files changed outside the editor: unmodified files reload automatically, and unsaved edits prompt before reloading.</p></description>
+    </release>
     <release version="0.1.20" date="2026-12-25">
       <description><p>Remember the last Save/Save As folder across sessions and add visible borders and spacing to editor tabs.</p></description>
     </release>
