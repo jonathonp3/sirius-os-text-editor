@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.22" date="2026-12-26">
+      <description><p>Prompt only once per external file change and confirm “Keep my changes” so repeated polling does not reopen the reload dialog.</p></description>
+    </release>
     <release version="0.1.21" date="2026-12-26">
       <description><p>Detect files changed outside the editor: unmodified files reload automatically, and unsaved edits prompt before reloading.</p></description>
     </release>

@@ -3,7 +3,7 @@ mod session;
 mod settings;
 mod themes;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -160,6 +160,7 @@ struct Document {
     spell_checker: libspelling::Checker,
     spell_adapter: libspelling::TextBufferAdapter,
     last_seen_mtime: RefCell<Option<SystemTime>>,
+    reload_prompt_open: Cell<bool>,
 }
 
 struct Editor {
@@ -744,6 +745,7 @@ impl Editor {
             spell_checker,
             spell_adapter,
             last_seen_mtime: RefCell::new(None),
+            reload_prompt_open: Cell::new(false),
         });
         self.documents.borrow_mut().push(document.clone());
         self.apply_document_settings(&document);
@@ -1036,6 +1038,9 @@ impl Editor {
     fn check_external_changes(self: &Rc<Self>) {
         let documents = self.documents.borrow().clone();
         for document in documents {
+            if document.reload_prompt_open.get() {
+                continue;
+            }
             let Some(path) = document.path.borrow().clone() else {
                 continue;
             };
@@ -1052,6 +1057,7 @@ impl Editor {
                 continue;
             }
             if document.buffer.is_modified() {
+                *document.last_seen_mtime.borrow_mut() = Some(current);
                 self.prompt_reload(&document, &path);
             } else {
                 self.load_document(&document, &path);
@@ -1060,6 +1066,7 @@ impl Editor {
     }
 
     fn prompt_reload(self: &Rc<Self>, document: &Rc<Document>, path: &Path) {
+        document.reload_prompt_open.set(true);
         let dialog = adw::AlertDialog::builder()
             .heading("File changed on disk")
             .body(format!(
@@ -1076,8 +1083,15 @@ impl Editor {
         let document = document.clone();
         let path = path.to_path_buf();
         dialog.connect_response(None, move |_, response| {
-            if response == "reload" {
-                if let Some(editor) = weak.upgrade() {
+            if let Some(editor) = weak.upgrade() {
+                document.reload_prompt_open.set(false);
+                if response == "reload"
+                    && editor
+                        .documents
+                        .borrow()
+                        .iter()
+                        .any(|open| Rc::ptr_eq(open, &document))
+                {
                     editor.load_document(&document, &path);
                 }
             }
