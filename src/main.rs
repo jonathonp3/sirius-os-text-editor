@@ -153,9 +153,8 @@ struct Document {
     path: RefCell<Option<PathBuf>>,
     buffer: gsv::Buffer,
     view: gsv::View,
-    page: gtk::Box,
     map: gsv::Map,
-    tab_label: gtk::Label,
+    tab_page: adw::TabPage,
     search_context: RefCell<Option<gsv::SearchContext>>,
     spell_checker: libspelling::Checker,
     spell_adapter: libspelling::TextBufferAdapter,
@@ -166,7 +165,7 @@ struct Document {
 struct Editor {
     window: adw::ApplicationWindow,
     header_title: gtk::Label,
-    notebook: gtk::Notebook,
+    tab_view: adw::TabView,
     status: gtk::Label,
     documents: RefCell<Vec<Rc<Document>>>,
     settings: RefCell<Settings>,
@@ -174,8 +173,8 @@ struct Editor {
     theme_manager: gsv::StyleSchemeManager,
     css_provider: gtk::CssProvider,
     search_settings: gsv::SearchSettings,
-    case_button: gtk::ToggleButton,
-    regex_button: gtk::ToggleButton,
+    case_button: gtk::CheckButton,
+    regex_button: gtk::CheckButton,
     find_revealer: gtk::Revealer,
     find_entry: gtk::SearchEntry,
     replace_entry: gtk::Entry,
@@ -225,16 +224,14 @@ impl Editor {
         let search_settings = gsv::SearchSettings::new();
         search_settings.set_wrap_around(true);
         let find_revealer = gtk::Revealer::new();
-        find_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+        find_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
         find_revealer.set_reveal_child(false);
 
         let find_entry = gtk::SearchEntry::new();
         find_entry.set_placeholder_text(Some("Find"));
         find_entry.set_hexpand(true);
-        let case_button = gtk::ToggleButton::with_label("Aa");
-        case_button.set_tooltip_text(Some("Match case"));
-        let regex_button = gtk::ToggleButton::with_label(".*");
-        regex_button.set_tooltip_text(Some("Regular expression"));
+        let case_button = gtk::CheckButton::with_label("Match case");
+        let regex_button = gtk::CheckButton::with_label("Regular expression");
         let previous_button = gtk::Button::from_icon_name("go-up-symbolic");
         previous_button.set_tooltip_text(Some("Previous match"));
         let next_button = gtk::Button::from_icon_name("go-down-symbolic");
@@ -250,10 +247,24 @@ impl Editor {
         find_row.set_margin_start(10);
         find_row.set_margin_end(10);
         find_row.append(&find_entry);
-        find_row.append(&case_button);
-        find_row.append(&regex_button);
         find_row.append(&previous_button);
         find_row.append(&next_button);
+        let search_options_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        search_options_box.set_margin_top(10);
+        search_options_box.set_margin_bottom(10);
+        search_options_box.set_margin_start(10);
+        search_options_box.set_margin_end(10);
+        search_options_box.append(&case_button);
+        search_options_box.append(&regex_button);
+        let search_options_popover = gtk::Popover::new();
+        search_options_popover.set_child(Some(&search_options_box));
+        let search_options_button = gtk::MenuButton::new();
+        search_options_button.set_icon_name("emblem-system-symbolic");
+        search_options_button.set_tooltip_text(Some("Search options"));
+        search_options_button.set_direction(gtk::ArrowType::Up);
+        search_options_button.set_popover(Some(&search_options_popover));
+        search_options_button.add_css_class("flat");
+        find_row.append(&search_options_button);
         find_row.append(&find_status);
         find_row.append(&close_find_button);
 
@@ -277,10 +288,11 @@ impl Editor {
         find_content.append(&replace_row);
         find_revealer.set_child(Some(&find_content));
 
-        let notebook = gtk::Notebook::new();
-        notebook.set_scrollable(true);
-        notebook.set_hexpand(true);
-        notebook.set_vexpand(true);
+        let tab_view = adw::TabView::new();
+        tab_view.set_hexpand(true);
+        tab_view.set_vexpand(true);
+        let tab_bar = adw::TabBar::new();
+        tab_bar.set_view(Some(&tab_view));
 
         let status = gtk::Label::new(Some("Ready"));
         status.set_xalign(0.0);
@@ -291,14 +303,12 @@ impl Editor {
         status.add_css_class("dim-label");
         status.add_css_class("sagitta-statusbar");
 
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        content.append(&find_revealer);
-        content.append(&notebook);
-        content.append(&status);
-
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&content));
+        toolbar.add_top_bar(&tab_bar);
+        toolbar.add_bottom_bar(&find_revealer);
+        toolbar.add_bottom_bar(&status);
+        toolbar.set_content(Some(&tab_view));
         window.set_content(Some(&toolbar));
 
         let css_provider = gtk::CssProvider::new();
@@ -314,7 +324,7 @@ impl Editor {
         let editor = Rc::new(Self {
             window: window.clone(),
             header_title,
-            notebook,
+            tab_view,
             status,
             documents: RefCell::new(Vec::new()),
             settings: RefCell::new(settings),
@@ -351,9 +361,23 @@ impl Editor {
         });
 
         let weak = Rc::downgrade(&editor);
-        editor.notebook.connect_switch_page(move |_, _, _| {
+        editor.tab_view.connect_selected_page_notify(move |_| {
             if let Some(editor) = weak.upgrade() {
                 editor.refresh_current();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        editor.tab_view.connect_close_page(move |view, page| {
+            if let Some(editor) = weak.upgrade() {
+                editor.handle_tab_close(view, page)
+            } else {
+                gtk::glib::Propagation::Stop
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        editor.tab_view.connect_page_reordered(move |_, _, _| {
+            if let Some(editor) = weak.upgrade() {
+                editor.sync_tab_order();
             }
         });
 
@@ -570,9 +594,6 @@ impl Editor {
             .unwrap_or(false);
         if !restored {
             let document = editor.add_document(None);
-            editor
-                .notebook
-                .set_current_page(editor.notebook.page_num(&document.page));
             editor.refresh_current();
             document.view.grab_focus();
         }
@@ -580,8 +601,12 @@ impl Editor {
     }
 
     fn current_document(&self) -> Option<Rc<Document>> {
-        let index = self.notebook.current_page()? as usize;
-        self.documents.borrow().get(index).cloned()
+        let page = self.tab_view.selected_page()?;
+        self.documents
+            .borrow()
+            .iter()
+            .find(|document| document.tab_page == page)
+            .cloned()
     }
 
     fn print_current(self: &Rc<Self>) {
@@ -722,25 +747,14 @@ impl Editor {
         page.append(&scrolled);
         page.append(&map);
 
-        let tab_label = gtk::Label::new(Some("Untitled"));
-        tab_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        tab_label.set_width_chars(18);
-        let close_button = gtk::Button::from_icon_name("window-close-symbolic");
-        close_button.add_css_class("flat");
-        close_button.set_valign(gtk::Align::Center);
-        close_button.set_tooltip_text(Some("Close tab"));
-        let tab_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        tab_box.append(&tab_label);
-        tab_box.append(&close_button);
-
-        let page_index = self.notebook.append_page(&page, Some(&tab_box));
+        let tab_page = self.tab_view.append(&page);
+        tab_page.set_title("Untitled");
         let document = Rc::new(Document {
             path: RefCell::new(path.map(Path::to_path_buf)),
             buffer,
             view,
-            page,
             map,
-            tab_label,
+            tab_page: tab_page.clone(),
             search_context: RefCell::new(None),
             spell_checker,
             spell_adapter,
@@ -756,15 +770,7 @@ impl Editor {
                 editor.refresh_titles();
             }
         });
-        let weak = Rc::downgrade(self);
-        let page_for_close = document.page.clone();
-        close_button.connect_clicked(move |_| {
-            if let Some(editor) = weak.upgrade() {
-                editor.request_close_page(&page_for_close);
-            }
-        });
-
-        self.notebook.set_current_page(Some(page_index));
+        self.tab_view.set_selected_page(&tab_page);
         if let Some(path) = path {
             self.load_document(&document, path);
         } else {
@@ -821,18 +827,7 @@ impl Editor {
 
         let font = settings.font.replace('\\', "\\\\").replace('"', "\\\"");
         let mut css = format!(
-            "textview.sagitta-editor {{ font-family: \"{font}\"; font-size: {}pt; }}\n\
-             notebook > header > tabs > tab {{\n\
-               border: 1px solid alpha(@window_fg_color, 0.25);\n\
-               border-radius: 6px;\n\
-               margin: 2px 3px;\n\
-               padding: 2px 6px;\n\
-               background-color: alpha(@window_fg_color, 0.04);\n\
-             }}\n\
-             notebook > header > tabs > tab:checked {{\n\
-               border-color: alpha(@accent_color, 0.8);\n\
-               background-color: alpha(@accent_bg_color, 0.14);\n\
-             }}",
+            "textview.sagitta-editor {{ font-family: \"{font}\"; font-size: {}pt; }}\n",
             settings.font_size.max(1)
         );
         let selected_scheme = self
@@ -880,7 +875,14 @@ impl Editor {
             } else {
                 ""
             };
-            document.tab_label.set_text(&format!("{name}{marker}"));
+            document.tab_page.set_title(&format!("{name}{marker}"));
+            let tooltip = document
+                .path
+                .borrow()
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "Untitled".to_string());
+            document.tab_page.set_tooltip(&tooltip);
         }
         self.refresh_current();
     }
@@ -966,8 +968,7 @@ impl Editor {
         regex: bool,
     ) {
         let document = self.open_path(path);
-        let page = self.notebook.page_num(&document.page);
-        self.notebook.set_current_page(page);
+        self.tab_view.set_selected_page(&document.tab_page);
         self.refresh_current();
         document.view.grab_focus();
         if let Some(line) = line {
@@ -1185,19 +1186,59 @@ impl Editor {
         }
     }
 
-    fn request_close_page(self: &Rc<Self>, page: &gtk::Box) {
-        let Some(index) = self.notebook.page_num(page) else {
-            return;
+    fn close_current_tab(self: &Rc<Self>) {
+        if let Some(document) = self.current_document() {
+            self.tab_view.close_page(&document.tab_page);
+        }
+    }
+
+    fn sync_tab_order(self: &Rc<Self>) {
+        let mut documents = self.documents.borrow_mut();
+        documents.sort_by_key(|document| self.tab_view.page_position(&document.tab_page));
+    }
+
+    fn finish_close_page(self: &Rc<Self>, view: &adw::TabView, page: &adw::TabPage) {
+        let removed = {
+            let mut documents = self.documents.borrow_mut();
+            documents
+                .iter()
+                .position(|document| document.tab_page == *page)
+                .map(|index| documents.remove(index))
         };
-        let document = self.documents.borrow().get(index as usize).cloned();
-        let Some(document) = document else {
-            return;
-        };
-        if !document.buffer.is_modified() {
-            self.remove_page(page);
+        if removed.is_none() {
+            view.close_page_finish(page, false);
             return;
         }
+        view.close_page_finish(page, true);
+        if self.documents.borrow().is_empty() {
+            self.add_document(None);
+        }
+        self.refresh_titles();
+    }
 
+    fn handle_tab_close(
+        self: &Rc<Self>,
+        view: &adw::TabView,
+        page: &adw::TabPage,
+    ) -> gtk::glib::Propagation {
+        let document = self
+            .documents
+            .borrow()
+            .iter()
+            .find(|document| document.tab_page == *page)
+            .cloned();
+        let Some(document) = document else {
+            view.close_page_finish(page, false);
+            return gtk::glib::Propagation::Stop;
+        };
+        if !document.buffer.is_modified() {
+            self.finish_close_page(view, page);
+            return gtk::glib::Propagation::Stop;
+        }
+
+        if view.selected_page().as_ref() != Some(page) {
+            view.set_selected_page(page);
+        }
         let dialog = adw::AlertDialog::builder()
             .heading("Discard unsaved changes?")
             .body(format!("{} has unsaved changes.", document_name(&document)))
@@ -1208,33 +1249,19 @@ impl Editor {
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
         let weak = Rc::downgrade(self);
+        let view = view.clone();
         let page = page.clone();
         dialog.connect_response(None, move |_, response| {
-            if response == "discard" {
-                if let Some(editor) = weak.upgrade() {
-                    editor.remove_page(&page);
+            if let Some(editor) = weak.upgrade() {
+                if response == "discard" {
+                    editor.finish_close_page(&view, &page);
+                } else {
+                    view.close_page_finish(&page, false);
                 }
             }
         });
         dialog.present(Some(&self.window));
-    }
-
-    fn close_current_tab(self: &Rc<Self>) {
-        if let Some(document) = self.current_document() {
-            self.request_close_page(&document.page);
-        }
-    }
-
-    fn remove_page(self: &Rc<Self>, page: &gtk::Box) {
-        let Some(index) = self.notebook.page_num(page) else {
-            return;
-        };
-        self.notebook.remove_page(Some(index));
-        self.documents.borrow_mut().remove(index as usize);
-        if self.documents.borrow().is_empty() {
-            self.add_document(None);
-        }
-        self.refresh_titles();
+        gtk::glib::Propagation::Stop
     }
 
     fn save_session(&self) {
@@ -1260,7 +1287,11 @@ impl Editor {
             .collect();
         session::save(&Session {
             documents,
-            active: self.notebook.current_page().unwrap_or(0) as usize,
+            active: self
+                .tab_view
+                .selected_page()
+                .map(|page| self.tab_view.page_position(&page).max(0) as usize)
+                .unwrap_or(0),
         });
     }
 
@@ -1301,11 +1332,11 @@ impl Editor {
         let target = {
             let documents = self.documents.borrow();
             let index = active.min(documents.len().saturating_sub(1));
-            documents
-                .get(index)
-                .and_then(|document| self.notebook.page_num(&document.page))
+            documents.get(index).map(|document| document.tab_page.clone())
         };
-        self.notebook.set_current_page(target);
+        if let Some(page) = target {
+            self.tab_view.set_selected_page(&page);
+        }
         self.refresh_titles();
         if let Some(document) = self.current_document() {
             document.view.grab_focus();
@@ -1522,10 +1553,9 @@ impl Editor {
         appearance.add(&recolor_row);
 
         let recolor_headerbar_row = adw::SwitchRow::new();
-        recolor_headerbar_row.set_title("Recolor bars and tabs");
-        recolor_headerbar_row.set_subtitle(
-            "Headerbar, tab strip, search bar, and document path bar; turn off to keep them system themed",
-        );
+        recolor_headerbar_row.set_title("Recolor header and search bars");
+        recolor_headerbar_row
+            .set_subtitle("Header bar, search bar, and document path bar; tabs follow the system theme");
         recolor_headerbar_row.set_active(self.settings.borrow().recolor_headerbar);
         recolor_headerbar_row.set_sensitive(self.settings.borrow().recolor_window);
         appearance.add(&recolor_headerbar_row);
@@ -2177,11 +2207,6 @@ fn window_recolor_css(scheme: &gsv::StyleScheme, recolor_headerbar: bool) -> Opt
         css.push_str("; color: ");
         css.push_str(&css_color(&headerbar_fg));
         css.push_str("; }\n");
-        css.push_str("notebook > header { background-color: ");
-        css.push_str(&css_color(&headerbar_bg));
-        css.push_str("; color: ");
-        css.push_str(&css_color(&headerbar_fg));
-        css.push_str("; }\n");
         css.push_str(".sagitta-searchbar { background-color: ");
         css.push_str(&css_color(&headerbar_bg));
         css.push_str("; color: ");
@@ -2190,9 +2215,6 @@ fn window_recolor_css(scheme: &gsv::StyleScheme, recolor_headerbar: bool) -> Opt
     } else {
         css.push_str(
             "headerbar, .top-bar { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n",
-        );
-        css.push_str(
-            "notebook > header { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n",
         );
         css.push_str(
             "label.sagitta-statusbar { background-color: @headerbar_bg_color; color: @headerbar_fg_color; }\n",

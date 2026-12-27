@@ -7,20 +7,20 @@ the native stack used by Altair and Vega.
 Sagitta is a constellation near Aquila, keeping the name in the same sky
 region as Altair while staying distinct from the existing Sirius app names.
 
-**Download:** [Sagitta 0.1.22 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.22.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
+**Download:** [Sagitta 0.1.23 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.23.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
 
 ## Status
 
 The application currently provides:
 
 - A native GTK4/libadwaita window
-- Tabbed editing with per-tab unsaved state
+- GNOME-style tabs with per-tab unsaved state and built-in close controls
 - GtkSourceView editing with syntax highlighting, line numbers, and language detection
 - New tab (`Ctrl+T`), new document (`Ctrl+N`), Open, Save, Save As, and Print actions with keyboard shortcuts
 - Remember the last Save/Save As folder across sessions for new documents and dialogs
 - Paste file and folder paths copied from a file manager
 - Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` / `Ctrl+Y`)
-- Find and replace with case-sensitive and regular-expression modes
+- Find and replace in a bottom search bar with case-sensitive and regular-expression options in a search-options popover
 - Command-line `--line` and `--search` jump-to-match support for file-manager integration
 - libspelling spell checking
 - Persistent settings for window theme, editor theme, font, auto indentation, tabs/spaces, spaces per tab, spaces per indent, line wrap, right margin, line numbers, spelling, and window recoloring
@@ -28,13 +28,12 @@ The application currently provides:
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
 - Settings option to make Sagitta the default text editor
 - Window recoloring derived from the selected editor theme, matching GNOME Text Editor’s lighter Golden Sand backgrounds
-- Settings switch to keep the headerbar/top bar, tabs, search bar, and document-path status bar on the system theme while the window body remains recolored
+- Settings switch to keep the headerbar/top bar, search bar, and document-path status bar on the system theme while the window body remains recolored
 - Optional overall document map (minimap)
 - Restore Session: reopen tabs, cursor positions, and unsaved drafts at next launch
 - Detect external file changes: unmodified tabs reload automatically, and modified tabs prompt before reloading
 - Optional recovery copies of unsaved files to a chosen folder when the app closes
 - An unsaved-change marker in tabs and the window title
-- Visible borders and spacing around editor tabs so each tab is distinguishable
 - AppImage packaging and a GitHub release workflow
 
 See [THEME_GUIDE.md](THEME_GUIDE.md) for the GtkSourceView 5 style-scheme
