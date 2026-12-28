@@ -7,7 +7,7 @@ the native stack used by Altair and Vega.
 Sagitta is a constellation near Aquila, keeping the name in the same sky
 region as Altair while staying distinct from the existing Sirius app names.
 
-**Download:** [Sagitta 0.1.23 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.23.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
+**Download:** [Sagitta 0.1.24 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.24.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
 
 ## Status
 
@@ -17,6 +17,7 @@ The application currently provides:
 - GNOME-style tabs with per-tab unsaved state and built-in close controls
 - GtkSourceView editing with syntax highlighting, line numbers, and language detection
 - New tab (`Ctrl+T`), new document (`Ctrl+N`), Open, Save, Save As, and Print actions with keyboard shortcuts
+- Searchable recent documents in the Open popover (`Ctrl+K`), with removal and graceful skipping of missing files
 - Remember the last Save/Save As folder across sessions for new documents and dialogs
 - Paste file and folder paths copied from a file manager
 - Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` / `Ctrl+Y`)
@@ -43,6 +44,10 @@ When **Restore Session** is enabled, the current tabs and unsaved drafts are
 stored in `~/.local/share/sagitta/session.json`. **Save unsaved files on close**
 is optional and off by default; choose a recovery folder in Settings if you
 want file copies written there before the app exits.
+
+Recent documents use the standard GTK recent-files list
+(`~/.local/share/recently-used.xbel`) and are independent of tabs and session
+restore.
 
 ## Build
 
@@ -106,6 +111,7 @@ Requests are forwarded to an already-running Sagitta instance.
 | Ctrl+T | New tab |
 | Ctrl+N | New document |
 | Ctrl+O | Open document |
+| Ctrl+K | Open the recent-documents popover |
 | Ctrl+S | Save |
 | Ctrl+Shift+S | Save As |
 | Ctrl+P | Print |

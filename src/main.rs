@@ -1,4 +1,5 @@
 mod clipboard;
+mod recent;
 mod session;
 mod settings;
 mod themes;
@@ -18,6 +19,10 @@ use sourceview5::prelude::*;
 
 use crate::session::{Session, SessionDocument};
 use crate::settings::Settings;
+
+const APP_ID: &str = "org.siriusos.Sagitta";
+const APP_ICON_NAME: &str = APP_ID;
+const ABOUT_LOGO_PNG: &[u8] = include_bytes!("../packaging/org.siriusos.Sagitta.png");
 
 const TEXT_MIME_TYPES: &[&str] = &[
     "text/plain",
@@ -46,7 +51,7 @@ fn main() -> gtk::glib::ExitCode {
     }
 
     let application = adw::Application::builder()
-        .application_id("org.siriusos.Sagitta")
+        .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
     application.add_main_option(
@@ -180,6 +185,11 @@ struct Editor {
     replace_entry: gtk::Entry,
     replace_row: gtk::Box,
     find_status: gtk::Label,
+    recent_popover: gtk::Popover,
+    recent_search: gtk::SearchEntry,
+    recent_list: gtk::ListBox,
+    recent_stack: gtk::Stack,
+    recent_rows: RefCell<Vec<(gtk::ListBoxRow, PathBuf)>>,
 }
 
 impl Editor {
@@ -200,8 +210,9 @@ impl Editor {
 
         let new_button = gtk::Button::from_icon_name("document-new-symbolic");
         new_button.set_tooltip_text(Some("New document"));
-        let open_button = gtk::Button::from_icon_name("document-open-symbolic");
-        open_button.set_tooltip_text(Some("Open"));
+        let open_button = gtk::MenuButton::new();
+        open_button.set_icon_name("document-open-symbolic");
+        open_button.set_tooltip_text(Some("Recently Used Documents"));
         let save_button = gtk::Button::from_icon_name("document-save-symbolic");
         save_button.set_tooltip_text(Some("Save"));
         header.pack_start(&new_button);
@@ -311,6 +322,9 @@ impl Editor {
         toolbar.set_content(Some(&tab_view));
         window.set_content(Some(&toolbar));
 
+        let recent = build_recent_popover();
+        open_button.set_popover(Some(&recent.popover));
+
         let css_provider = gtk::CssProvider::new();
         let theme_manager = themes::manager();
         if let Some(display) = gtk::gdk::Display::default() {
@@ -339,6 +353,11 @@ impl Editor {
             replace_entry,
             replace_row,
             find_status,
+            recent_popover: recent.popover.clone(),
+            recent_search: recent.search.clone(),
+            recent_list: recent.list.clone(),
+            recent_stack: recent.stack.clone(),
+            recent_rows: RefCell::new(Vec::new()),
         });
 
         let weak = Rc::downgrade(&editor);
@@ -348,8 +367,50 @@ impl Editor {
             }
         });
         let weak = Rc::downgrade(&editor);
-        open_button.connect_clicked(move |_| {
+        editor.recent_search.connect_search_changed(move |_| {
             if let Some(editor) = weak.upgrade() {
+                editor.refresh_recent_documents();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        editor.recent_search.connect_activate(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                let path = editor
+                    .recent_rows
+                    .borrow()
+                    .first()
+                    .map(|(_, path)| path.clone());
+                if let Some(path) = path {
+                    editor.open_recent_document(&path);
+                }
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        editor.recent_list.connect_row_activated(move |_, row| {
+            if let Some(editor) = weak.upgrade() {
+                let path = editor
+                    .recent_rows
+                    .borrow()
+                    .iter()
+                    .find(|(candidate, _)| candidate == row)
+                    .map(|(_, path)| path.clone());
+                if let Some(path) = path {
+                    editor.open_recent_document(&path);
+                }
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        editor.recent_popover.connect_show(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.recent_search.set_text("");
+                editor.refresh_recent_documents();
+                editor.recent_search.grab_focus();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        recent.open_button.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                editor.recent_popover.set_visible(false);
                 editor.open_dialog();
             }
         });
@@ -471,6 +532,16 @@ impl Editor {
                 editor.open_dialog();
             }
         });
+        let open_menu_button = open_button.clone();
+        add_window_action(
+            application,
+            &window,
+            "focus-search",
+            &["<Control>k"],
+            move || {
+                open_menu_button.popup();
+            },
+        );
         let weak = Rc::downgrade(&editor);
         add_window_action(application, &window, "save", &["<Control>s"], move || {
             if let Some(editor) = weak.upgrade() {
@@ -597,6 +668,7 @@ impl Editor {
             editor.refresh_current();
             document.view.grab_focus();
         }
+        editor.refresh_recent_documents();
         editor
     }
 
@@ -916,6 +988,102 @@ impl Editor {
         self.add_document(None);
     }
 
+    fn refresh_recent_documents(self: &Rc<Self>) {
+        let documents = recent::documents();
+        let filtered = recent::filter(&documents, &self.recent_search.text());
+        let now = gtk::glib::DateTime::now_utc()
+            .map(|date| date.to_unix())
+            .unwrap_or(0);
+
+        self.recent_list.remove_all();
+        let mut rows = self.recent_rows.borrow_mut();
+        rows.clear();
+        for document in filtered {
+            let row = self.build_recent_row(document, now);
+            self.recent_list.append(&row);
+            rows.push((row, document.path.clone()));
+        }
+        let has_documents = !rows.is_empty();
+        drop(rows);
+        if has_documents {
+            self.recent_stack.set_visible_child_name("recent");
+        } else {
+            self.recent_stack.set_visible_child_name("empty");
+        }
+    }
+
+    fn build_recent_row(
+        self: &Rc<Self>,
+        document: &recent::RecentDocument,
+        now: i64,
+    ) -> gtk::ListBoxRow {
+        let title = gtk::Label::new(Some(&document.display_name));
+        title.set_xalign(0.0);
+        title.set_hexpand(true);
+        title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+
+        let text_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        text_box.set_hexpand(true);
+        text_box.append(&title);
+        if !document.location.is_empty() {
+            let location = gtk::Label::new(Some(&document.location));
+            location.set_xalign(0.0);
+            location.set_hexpand(true);
+            location.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+            location.add_css_class("caption");
+            location.add_css_class("dim-label");
+            text_box.append(&location);
+        }
+
+        let age_text = recent::relative_age(document.visited, now);
+        let age = gtk::Label::new(Some(&age_text));
+        age.set_valign(gtk::Align::Center);
+        age.add_css_class("caption");
+        age.add_css_class("dim-label");
+        age.set_visible(!age_text.is_empty());
+
+        let remove = gtk::Button::from_icon_name("window-close-symbolic");
+        remove.add_css_class("flat");
+        remove.add_css_class("circular");
+        remove.set_valign(gtk::Align::Center);
+        remove.set_tooltip_text(Some("Remove from recent documents"));
+        let weak = Rc::downgrade(self);
+        let path = document.path.clone();
+        remove.connect_clicked(move |_| {
+            if let Some(editor) = weak.upgrade() {
+                recent::remove(&path);
+                editor.refresh_recent_documents();
+            }
+        });
+
+        let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row_box.set_margin_top(6);
+        row_box.set_margin_bottom(6);
+        row_box.set_margin_start(10);
+        row_box.set_margin_end(6);
+        row_box.append(&text_box);
+        row_box.append(&age);
+        row_box.append(&remove);
+
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&row_box));
+        row.set_tooltip_text(Some(&document.path.display().to_string()));
+        row
+    }
+
+    fn open_recent_document(self: &Rc<Self>, path: &Path) {
+        if !path.is_file() {
+            recent::remove(path);
+            self.refresh_recent_documents();
+            return;
+        }
+        self.recent_popover.set_visible(false);
+        self.open_path(path);
+        if let Some(document) = self.current_document() {
+            document.view.grab_focus();
+        }
+    }
+
     fn open_dialog(self: &Rc<Self>) {
         let dialog = gtk::FileDialog::new();
         dialog.set_title("Open document");
@@ -1018,6 +1186,7 @@ impl Editor {
                 document.buffer.place_cursor(&document.buffer.start_iter());
                 document.search_context.borrow_mut().take();
                 self.record_mtime(document, path);
+                recent::add(path);
                 self.refresh_titles();
             }
             Err(error) => {
@@ -1175,6 +1344,7 @@ impl Editor {
                 document.search_context.borrow_mut().take();
                 self.record_mtime(document, path);
                 self.remember_save_directory(path);
+                recent::add(path);
                 self.refresh_titles();
             }
             Err(error) => {
@@ -1961,16 +2131,26 @@ impl Editor {
     }
 
     fn show_about(&self) {
-        let dialog = gtk::AboutDialog::builder()
+        let mut builder = gtk::AboutDialog::builder()
             .transient_for(&self.window)
             .modal(true)
             .program_name("Sagitta")
             .version(env!("CARGO_PKG_VERSION"))
             .comments("Native text editor for Sirius OS")
-            .logo_icon_name("accessories-text-editor")
             .website("https://github.com/jonathonp3/sirius-os-text-editor")
-            .license_type(gtk::License::MitX11)
-            .build();
+            .license_type(gtk::License::MitX11);
+        // Prefer the application icon so About matches the desktop entry. If
+        // the host icon theme does not know it (common when running from source
+        // or when a theme drops the legacy icon names), use the icon shipped
+        // in the binary instead of a generic legacy icon.
+        if let Some(icon_name) = available_app_icon() {
+            builder = builder.logo_icon_name(icon_name);
+        } else if let Some(logo) = bundled_about_logo() {
+            builder = builder.logo(&logo);
+        } else {
+            builder = builder.logo_icon_name("accessories-text-editor");
+        }
+        let dialog = builder.build();
         dialog.present();
     }
 
@@ -1984,6 +2164,16 @@ impl Editor {
         dialog.set_close_response("close");
         dialog.present(Some(&self.window));
     }
+}
+
+fn available_app_icon() -> Option<&'static str> {
+    let display = gtk::gdk::Display::default()?;
+    let theme = gtk::IconTheme::for_display(&display);
+    theme.has_icon(APP_ICON_NAME).then_some(APP_ICON_NAME)
+}
+
+fn bundled_about_logo() -> Option<gtk::gdk::Texture> {
+    gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from_static(ABOUT_LOGO_PNG)).ok()
 }
 
 fn desktop_entry_available(desktop_id: &str) -> bool {
@@ -2307,6 +2497,88 @@ fn unique_path(directory: &Path, name: &str) -> PathBuf {
     }
 }
 
+struct RecentPopoverWidgets {
+    popover: gtk::Popover,
+    search: gtk::SearchEntry,
+    list: gtk::ListBox,
+    stack: gtk::Stack,
+    open_button: gtk::Button,
+}
+
+fn build_recent_popover() -> RecentPopoverWidgets {
+    let popover = gtk::Popover::new();
+    popover.set_halign(gtk::Align::Start);
+    popover.set_width_request(350);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+
+    let search_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    search_row.set_margin_top(6);
+    search_row.set_margin_bottom(6);
+    search_row.set_margin_start(6);
+    search_row.set_margin_end(6);
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some("Search documents"));
+    search.set_hexpand(true);
+    let open_button = gtk::Button::from_icon_name("document-open-symbolic");
+    open_button.set_tooltip_text(Some("Open New Document"));
+    search_row.append(&search);
+    search_row.append(&open_button);
+    content.append(&search_row);
+
+    content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+    let stack = gtk::Stack::new();
+    stack.set_vhomogeneous(false);
+    stack.set_hhomogeneous(false);
+
+    let empty = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    empty.set_halign(gtk::Align::Center);
+    empty.set_valign(gtk::Align::Center);
+    empty.set_margin_top(36);
+    empty.set_margin_bottom(36);
+    empty.set_margin_start(18);
+    empty.set_margin_end(18);
+    let empty_icon = gtk::Image::from_icon_name("document-open-recent-symbolic");
+    empty_icon.set_pixel_size(96);
+    empty_icon.add_css_class("dim-label");
+    let empty_title = gtk::Label::new(Some("No Recent Documents"));
+    empty_title.add_css_class("title-4");
+    empty_title.add_css_class("dim-label");
+    let empty_hint = gtk::Label::new(Some("Documents you open or save will appear here."));
+    empty_hint.add_css_class("dim-label");
+    empty_hint.set_justify(gtk::Justification::Center);
+    empty_hint.set_max_width_chars(34);
+    empty_hint.set_wrap(true);
+    empty.append(&empty_icon);
+    empty.append(&empty_title);
+    empty.append(&empty_hint);
+    stack.add_named(&empty, Some("empty"));
+
+    let scrolled = gtk::ScrolledWindow::new();
+    scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scrolled.set_propagate_natural_height(true);
+    scrolled.set_max_content_height(600);
+    scrolled.set_min_content_width(300);
+    scrolled.set_max_content_width(300);
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    list.set_activate_on_single_click(true);
+    scrolled.set_child(Some(&list));
+    stack.add_named(&scrolled, Some("recent"));
+
+    content.append(&stack);
+    popover.set_child(Some(&content));
+
+    RecentPopoverWidgets {
+        popover,
+        search,
+        list,
+        stack,
+        open_button,
+    }
+}
+
 fn add_window_action(
     application: &adw::Application,
     window: &adw::ApplicationWindow,
@@ -2337,5 +2609,13 @@ mod tests {
 
         settings.last_save_directory = "/sagitta/does-not-exist".to_string();
         assert!(remembered_save_directory(&settings).is_none());
+    }
+
+    #[test]
+    fn bundled_about_logo_is_the_app_icon_png() {
+        assert_eq!(&ABOUT_LOGO_PNG[..8], b"\x89PNG\r\n\x1a\n");
+        let width = u32::from_be_bytes(ABOUT_LOGO_PNG[16..20].try_into().unwrap());
+        let height = u32::from_be_bytes(ABOUT_LOGO_PNG[20..24].try_into().unwrap());
+        assert_eq!((width, height), (256, 256));
     }
 }

@@ -128,6 +128,17 @@ tail -100 ${XDG_STATE_HOME:-$HOME/.local/state}/gearlever/gearlever.log
 filename matching the app's update pattern. Check that the workflow published
 the `.AppImage.zsync` to `latest` and did not prune it.
 
+## Application icon and About dialog
+
+The AppImage ships `org.siriusos.Sagitta` icons under its bundled hicolor icon
+theme, and the desktop entry uses that same icon name. The About dialog looks up
+the application icon and falls back to a 256x256 PNG compiled into the binary.
+It no longer depends on the legacy `accessories-text-editor` icon, which modern
+host icon themes do not provide consistently and which the AppImage does not
+bundle. If the About icon is missing, verify that the AppImage contains
+`usr/share/icons/hicolor/256x256/apps/org.siriusos.Sagitta.png` and that the
+desktop entry's `Icon` is `org.siriusos.Sagitta`.
+
 ## Related
 
 - [README](../README.md)
