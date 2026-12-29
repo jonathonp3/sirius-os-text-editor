@@ -7,7 +7,7 @@ the native stack used by Altair and Vega.
 Sagitta is a constellation near Aquila, keeping the name in the same sky
 region as Altair while staying distinct from the existing Sirius app names.
 
-**Download:** [Sagitta 0.1.24 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.24.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
+**Download:** [Sagitta 0.1.25 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.25.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
 
 ## Status
 
@@ -90,6 +90,11 @@ https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest
 
 The release publishes `Sagitta-<version>.AppImage`, its `.zsync`, and a
 SHA-256 checksum.
+
+The AppImage is built in GitHub Actions inside a Fedora 45 container using
+Fedora's GTK4, libadwaita, GtkSourceView 5, libspelling, and ICU development
+packages. The installed AppImage uses the host Fedora libraries; it no longer
+bundles duplicate libspelling and ICU copies.
 
 ## Command-line integration
 
