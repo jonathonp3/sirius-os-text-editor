@@ -82,6 +82,22 @@ Gearlever is the supported way to install and update Sagitta. See
 [docs/gearlever-releases.md](docs/gearlever-releases.md) for the release
 contract and update procedure.
 
+### COPR RPM (Wolf-OS)
+
+Sagitta is also available from COPR as `sirius-os-text-editor`:
+
+```bash
+sudo curl -Lo /etc/yum.repos.d/_copr_jonathonp3-sirius-os.repo \
+  "https://copr.fedorainfracloud.org/coprs/jonathonp3/sirius-os/repo/fedora-$(rpm -E %fedora)/jonathonp3-sirius-os-fedora-$(rpm -E %fedora).repo"
+sudo rpm-ostree install sirius-os-text-editor
+sudo systemctl reboot
+```
+
+Release tags are `v<version>`; pushing a tag builds an SRPM with vendored
+Cargo dependencies, submits it to COPR, and attaches it to a draft GitHub
+release. The RPM uses the system GtkSourceView/libspelling/ICU stack and
+Hunspell English dictionaries.
+
 For manual testing, download the latest AppImage from:
 
 ```text
