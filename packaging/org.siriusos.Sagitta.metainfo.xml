@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.26" date="2026-12-30">
+      <description><p>Apply bundled Sweet and Space-dark libadwaita color overlays automatically under the System window theme and update them when GNOME’s theme or light/dark scheme changes.</p></description>
+    </release>
     <release version="0.1.25" date="2026-12-29">
       <description><p>Build the AppImage in a Fedora 45 container with Fedora's GTK4, GtkSourceView 5, libspelling, and ICU libraries. Stop bundling libspelling and ICU now that the build and runtime stacks match, so Fedora host security updates apply normally.</p></description>
     </release>

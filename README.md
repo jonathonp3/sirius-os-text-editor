@@ -7,7 +7,7 @@ the native stack used by Altair and Vega.
 Sagitta is a constellation near Aquila, keeping the name in the same sky
 region as Altair while staying distinct from the existing Sirius app names.
 
-**Download:** [Sagitta 0.1.25 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.25.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
+**Download:** [Sagitta 0.1.26 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.26.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
 
 ## Status
 
@@ -29,6 +29,7 @@ The application currently provides:
 - Custom GtkSourceView 5 themes through Settings → Import custom theme
 - Settings option to make Sagitta the default text editor
 - Window recoloring derived from the selected editor theme, matching GNOME Text Editor’s lighter Golden Sand backgrounds
+- Automatic Sweet and Space-dark libadwaita overlays when **Window theme** is **System**; the overlay takes precedence over editor-driven recoloring while active
 - Settings switch to keep the headerbar/top bar, search bar, and document-path status bar on the system theme while the window body remains recolored
 - Optional overall document map (minimap)
 - Restore Session: reopen tabs, cursor positions, and unsaved drafts at next launch
