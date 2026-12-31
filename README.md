@@ -50,6 +50,24 @@ Recent documents use the standard GTK recent-files list
 (`~/.local/share/recently-used.xbel`) and are independent of tabs and session
 restore.
 
+## Theme integration
+
+Sagitta follows GNOME's GTK theme and light/dark color scheme and includes
+bundled libadwaita overlays for the Sweet family and Space-dark. Automatic
+matching applies when **Window theme → System**. The GtkSourceView editor
+theme and its window recoloring remain separate; while a Sweet/Space overlay
+is active, the overlay takes precedence over window recoloring.
+
+Selecting a supported theme with the Quick Theme Switcher extension—or
+changing `gtk-theme` or `color-scheme` another way—updates the open window
+without a restart. There is no per-app switch to enable. Themes without a
+bundled overlay use their own libadwaita CSS when present, otherwise
+libadwaita's default colors. Per-user overrides live at
+`~/.local/share/themes/<gtk-theme>/libadwaita/{light,dark}.css`.
+
+See [App theme integration](https://github.com/jonathonp3/sirius-os-themes/blob/main/docs/app-theme-integration.md)
+for the switch flow, bundled variants, and resolution order.
+
 ## Build
 
 Fedora:
