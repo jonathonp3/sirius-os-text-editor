@@ -251,6 +251,9 @@ fn main() -> gtk::glib::ExitCode {
                 continue;
             }
             let text = argument.to_string_lossy();
+            if !command_line_path_argument(&text) {
+                continue;
+            }
             if text == "--" {
                 continue;
             }
@@ -2640,6 +2643,10 @@ fn directory_open_error(path: &Path) -> Option<String> {
     })
 }
 
+fn command_line_path_argument(argument: &str) -> bool {
+    !argument.is_empty()
+}
+
 fn unique_path(directory: &Path, name: &str) -> PathBuf {
     let candidate = directory.join(name);
     if !candidate.exists() {
@@ -2799,6 +2806,12 @@ mod tests {
         assert!(directory_open_error(&file).is_none());
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn empty_command_line_arguments_are_ignored() {
+        assert!(!command_line_path_argument(""));
+        assert!(command_line_path_argument("/var/home/jonathon"));
     }
 
     #[test]

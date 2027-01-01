@@ -7,7 +7,7 @@ the native stack used by Altair and Vega.
 Sagitta is a constellation near Aquila, keeping the name in the same sky
 region as Altair while staying distinct from the existing Sirius app names.
 
-**Download:** [Sagitta 0.1.27 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.27.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
+**Download:** [Sagitta 0.1.28 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.28.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
 
 ## Status
 
@@ -18,6 +18,7 @@ The application currently provides:
 - GtkSourceView editing with syntax highlighting, line numbers, and language detection
 - New tab (`Ctrl+T`), new document (`Ctrl+N`), Open, Save, Save As, and Print actions with keyboard shortcuts
 - Opening a folder shows a clear message instead of failing with an OS directory-read error, and leaves the current document unchanged
+- Empty command-line path arguments from launcher field codes are ignored instead of opening the current directory
 - Searchable recent documents in the Open popover (`Ctrl+K`), with removal and graceful skipping of missing files
 - Remember the last Save/Save As folder across sessions for new documents and dialogs
 - Paste file and folder paths copied from a file manager

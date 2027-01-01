@@ -92,6 +92,10 @@ appstreamcli refresh-cache --force 2>/dev/null || :
 %doc README.md
 
 %changelog
+* Thu Jan 01 2027 Jonathon P <jonathon@sirius-os> - 0.1.28-1
+- Ignore empty command-line path arguments so quoted launcher field codes
+  cannot open Sagitta’s current folder.
+
 * Thu Jan 01 2027 Jonathon P <jonathon@sirius-os> - 0.1.27-1
 - Reject folders opened from the file chooser or command line with a clear
   message instead of an OS directory-read error.
