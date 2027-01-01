@@ -92,6 +92,10 @@ appstreamcli refresh-cache --force 2>/dev/null || :
 %doc README.md
 
 %changelog
+* Thu Jan 01 2027 Jonathon P <jonathon@sirius-os> - 0.1.27-1
+- Reject folders opened from the file chooser or command line with a clear
+  message instead of an OS directory-read error.
+
 * Wed Dec 30 2026 Jonathon P <jonathon@sirius-os> - 0.1.25-1
 - Add the initial COPR RPM for Wolf-OS.
 - Build with vendored Cargo dependencies for offline COPR builds.

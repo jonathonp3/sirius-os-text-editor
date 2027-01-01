@@ -64,7 +64,9 @@ const BUNDLED_THEMES: &[BundledTheme] = &[
     },
     BundledTheme {
         name: "Sweet-Ambar-Blue",
-        light: Some(include_str!("../themes/libadwaita/Sweet-Ambar-Blue/light.css")),
+        light: Some(include_str!(
+            "../themes/libadwaita/Sweet-Ambar-Blue/light.css"
+        )),
         dark: include_str!("../themes/libadwaita/Sweet-Ambar-Blue/dark.css"),
     },
     BundledTheme {
@@ -103,10 +105,7 @@ fn theme_overlay_dirs() -> Vec<PathBuf> {
 }
 
 fn safe_theme_name(theme_name: &str) -> bool {
-    !theme_name.is_empty()
-        && theme_name != "."
-        && theme_name != ".."
-        && !theme_name.contains('/')
+    !theme_name.is_empty() && theme_name != "." && theme_name != ".." && !theme_name.contains('/')
 }
 
 fn find_theme_directory_overlay_in(
@@ -145,9 +144,7 @@ fn bundled_theme(theme_name: &str, dark: bool) -> Option<&'static str> {
 }
 
 fn system_theme_overlay(theme_name: &str, dark: bool) -> Option<String> {
-    if let Some(path) =
-        find_theme_directory_overlay_in(&theme_overlay_dirs(), theme_name, dark)
-    {
+    if let Some(path) = find_theme_directory_overlay_in(&theme_overlay_dirs(), theme_name, dark) {
         if let Ok(css) = std::fs::read_to_string(path) {
             return Some(css);
         }
@@ -163,11 +160,11 @@ fn install_theme_watchers(editor: &Rc<Editor>) {
     editor
         .interface_settings
         .connect_changed(Some("gtk-theme"), move |_, _| {
-        if let Some(editor) = weak.upgrade() {
-            if editor.settings.borrow().theme == "system" {
-                editor.apply_settings();
+            if let Some(editor) = weak.upgrade() {
+                if editor.settings.borrow().theme == "system" {
+                    editor.apply_settings();
+                }
             }
-        }
         });
     let weak = Rc::downgrade(editor);
     adw::StyleManager::default().connect_dark_notify(move |_| {
@@ -1043,10 +1040,9 @@ impl Editor {
         let mut theme_overlay_active = false;
         if settings.theme == "system" {
             let theme_name = self.interface_settings.string("gtk-theme");
-            if let Some(overlay) = system_theme_overlay(
-                &theme_name,
-                adw::StyleManager::default().is_dark(),
-            ) {
+            if let Some(overlay) =
+                system_theme_overlay(&theme_name, adw::StyleManager::default().is_dark())
+            {
                 css.push('\n');
                 css.push_str(&overlay);
                 theme_overlay_active = true;
@@ -1228,7 +1224,7 @@ impl Editor {
             return;
         }
         self.recent_popover.set_visible(false);
-        self.open_path(path);
+        let _ = self.open_path(path);
         if let Some(document) = self.current_document() {
             document.view.grab_focus();
         }
@@ -1262,19 +1258,23 @@ impl Editor {
                 return;
             };
             if let Some(editor) = weak.upgrade() {
-                editor.open_path(&path);
+                let _ = editor.open_path(&path);
             }
         });
     }
 
-    fn open_path(self: &Rc<Self>, path: &Path) -> Rc<Document> {
+    fn open_path(self: &Rc<Self>, path: &Path) -> Option<Rc<Document>> {
+        if let Some(message) = directory_open_error(path) {
+            self.show_error("Cannot open folder", &message);
+            return None;
+        }
         if let Some(document) = self.current_document() {
             if self.is_pristine(&document) {
                 self.load_document(&document, path);
-                return document;
+                return Some(document);
             }
         }
-        self.add_document(Some(path))
+        Some(self.add_document(Some(path)))
     }
 
     fn open_path_at(
@@ -1285,7 +1285,9 @@ impl Editor {
         case_sensitive: bool,
         regex: bool,
     ) {
-        let document = self.open_path(path);
+        let Some(document) = self.open_path(path) else {
+            return;
+        };
         self.tab_view.set_selected_page(&document.tab_page);
         self.refresh_current();
         document.view.grab_focus();
@@ -1323,6 +1325,10 @@ impl Editor {
     }
 
     fn load_document(&self, document: &Document, path: &Path) {
+        if let Some(message) = directory_open_error(path) {
+            self.show_error("Cannot open folder", &message);
+            return;
+        }
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 document.buffer.set_text(&text);
@@ -1652,7 +1658,9 @@ impl Editor {
         let target = {
             let documents = self.documents.borrow();
             let index = active.min(documents.len().saturating_sub(1));
-            documents.get(index).map(|document| document.tab_page.clone())
+            documents
+                .get(index)
+                .map(|document| document.tab_page.clone())
         };
         if let Some(page) = target {
             self.tab_view.set_selected_page(&page);
@@ -1874,8 +1882,9 @@ impl Editor {
 
         let recolor_headerbar_row = adw::SwitchRow::new();
         recolor_headerbar_row.set_title("Recolor header and search bars");
-        recolor_headerbar_row
-            .set_subtitle("Header bar, search bar, and document path bar; tabs follow the system theme");
+        recolor_headerbar_row.set_subtitle(
+            "Header bar, search bar, and document path bar; tabs follow the system theme",
+        );
         recolor_headerbar_row.set_active(self.settings.borrow().recolor_headerbar);
         recolor_headerbar_row.set_sensitive(self.settings.borrow().recolor_window);
         appearance.add(&recolor_headerbar_row);
@@ -2622,6 +2631,15 @@ fn remembered_save_directory(settings: &Settings) -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
+fn directory_open_error(path: &Path) -> Option<String> {
+    path.is_dir().then(|| {
+        format!(
+            "{} is a folder. Sagitta can open files only; choose a file inside the folder.",
+            path.display()
+        )
+    })
+}
+
 fn unique_path(directory: &Path, name: &str) -> PathBuf {
     let candidate = directory.join(name);
     if !candidate.exists() {
@@ -2759,6 +2777,28 @@ mod tests {
 
         settings.last_save_directory = "/sagitta/does-not-exist".to_string();
         assert!(remembered_save_directory(&settings).is_none());
+    }
+
+    #[test]
+    fn folders_are_not_text_documents() {
+        let root = std::env::temp_dir().join(format!(
+            "sagitta-folder-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("note.txt");
+        std::fs::write(&file, "text").unwrap();
+
+        let folder_error = directory_open_error(&root).unwrap();
+        assert!(folder_error.contains("is a folder"));
+        assert!(folder_error.contains("choose a file"));
+        assert!(directory_open_error(&file).is_none());
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

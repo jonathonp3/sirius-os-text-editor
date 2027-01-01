@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.27" date="2027-01-01">
+      <description><p>Reject folders passed to Open or the command line with a clear message instead of trying to read them as text files. The current document is left unchanged.</p></description>
+    </release>
     <release version="0.1.26" date="2026-12-30">
       <description><p>Apply bundled Sweet and Space-dark libadwaita color overlays automatically under the System window theme and update them when GNOME’s theme or light/dark scheme changes.</p></description>
     </release>
