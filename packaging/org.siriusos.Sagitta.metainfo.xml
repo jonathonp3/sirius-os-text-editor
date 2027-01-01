@@ -21,6 +21,9 @@
   </categories>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-text-editor</url>
   <releases>
+    <release version="0.1.29" date="2027-01-02">
+      <description><p>Add live agent support through a local control socket and an MCP stdio server. Agents can list, read, open, edit, save, and activate the real open documents, including unsaved buffers; batched edits are one undo group.</p></description>
+    </release>
     <release version="0.1.28" date="2027-01-01">
       <description><p>Ignore empty command-line path arguments so a malformed or quoted desktop field code cannot make Sagitta open its current folder on launch.</p></description>
     </release>

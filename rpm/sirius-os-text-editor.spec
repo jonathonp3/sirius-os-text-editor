@@ -92,6 +92,11 @@ appstreamcli refresh-cache --force 2>/dev/null || :
 %doc README.md
 
 %changelog
+* Fri Jan 02 2027 Jonathon P <jonathon@sirius-os> - 0.1.29-1
+- Add live agent support: a local control socket and MCP stdio server for
+  listing, reading, opening, editing, saving, and activating open documents.
+- Apply batched live-buffer edits as one normal GtkSourceView undo group.
+
 * Thu Jan 01 2027 Jonathon P <jonathon@sirius-os> - 0.1.28-1
 - Ignore empty command-line path arguments so quoted launcher field codes
   cannot open Sagitta’s current folder.

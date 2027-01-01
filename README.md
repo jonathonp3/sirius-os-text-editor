@@ -7,7 +7,7 @@ the native stack used by Altair and Vega.
 Sagitta is a constellation near Aquila, keeping the name in the same sky
 region as Altair while staying distinct from the existing Sirius app names.
 
-**Download:** [Sagitta 0.1.28 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.28.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
+**Download:** [Sagitta 0.1.29 AppImage](https://github.com/jonathonp3/sirius-os-text-editor/releases/download/latest/Sagitta-0.1.29.AppImage) · [Latest release](https://github.com/jonathonp3/sirius-os-text-editor/releases/tag/latest)
 
 ## Status
 
@@ -25,6 +25,7 @@ The application currently provides:
 - Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` / `Ctrl+Y`)
 - Find and replace in a bottom search bar with case-sensitive and regular-expression options in a search-options popover
 - Command-line `--line` and `--search` jump-to-match support for file-manager integration
+- Live agent support through an MCP stdio server and local control socket; agents can read and edit open buffers, including unsaved documents
 - libspelling spell checking
 - Persistent settings for window theme, editor theme, font, auto indentation, tabs/spaces, spaces per tab, spaces per indent, line wrap, right margin, line numbers, spelling, and window recoloring
 - Default editor theme: Golden Sand
@@ -145,6 +146,21 @@ sagitta --search "Needle" --case-sensitive FILE
 
 `--line` is 1-based. `--case-sensitive` and `--regex` apply to `--search`.
 Requests are forwarded to an already-running Sagitta instance.
+
+## Agent support
+
+Run Sagitta as a stdio MCP server:
+
+```bash
+sagitta --mcp
+```
+
+The MCP process controls the running Sagitta editor and exposes tools to list,
+read, open, edit, save, and activate its real documents. Edits apply to unsaved
+buffers as one normal undo group; saving is a separate explicit tool call.
+
+See [docs/AGENT.md](docs/AGENT.md) for the tool list, socket protocol, edit
+offset rules, and safety notes.
 
 ## Keyboard shortcuts
 

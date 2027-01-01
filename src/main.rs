@@ -1,3 +1,4 @@
+mod agent;
 mod clipboard;
 mod recent;
 mod session;
@@ -177,15 +178,24 @@ fn install_theme_watchers(editor: &Rc<Editor>) {
 }
 
 fn main() -> gtk::glib::ExitCode {
+    if std::env::args().skip(1).any(|argument| argument == "--mcp") {
+        return agent::run_mcp();
+    }
     if std::env::args().any(|argument| argument == "--version") {
         println!("sagitta {}", env!("CARGO_PKG_VERSION"));
         return gtk::glib::ExitCode::SUCCESS;
     }
 
+    let mut flags = gio::ApplicationFlags::HANDLES_COMMAND_LINE;
+    #[cfg(debug_assertions)]
+    if std::env::var_os("SAGITTA_AGENT_TEST_INSTANCE").is_some() {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
     let application = adw::Application::builder()
         .application_id(APP_ID)
-        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .flags(flags)
         .build();
+    application.connect_shutdown(|_| agent::shutdown());
     application.add_main_option(
         "line",
         gtk::glib::Char::from(0),
@@ -287,10 +297,14 @@ fn ensure_editor(application: &adw::Application) -> Rc<Editor> {
     let editor = Editor::new(application);
     CURRENT_EDITOR.with(|slot| *slot.borrow_mut() = Some(editor.clone()));
     install_theme_watchers(&editor);
+    if let Err(error) = agent::start() {
+        eprintln!("sagitta: agent socket unavailable: {error}");
+    }
     editor
 }
 
 struct Document {
+    id: u64,
     path: RefCell<Option<PathBuf>>,
     buffer: gsv::Buffer,
     view: gsv::View,
@@ -309,6 +323,7 @@ struct Editor {
     tab_view: adw::TabView,
     status: gtk::Label,
     documents: RefCell<Vec<Rc<Document>>>,
+    next_document_id: Cell<u64>,
     settings: RefCell<Settings>,
     interface_settings: gio::Settings,
     settings_window: RefCell<Option<adw::Window>>,
@@ -478,6 +493,7 @@ impl Editor {
             tab_view,
             status,
             documents: RefCell::new(Vec::new()),
+            next_document_id: Cell::new(1),
             settings: RefCell::new(settings),
             interface_settings: gio::Settings::new("org.gnome.desktop.interface"),
             settings_window: RefCell::new(None),
@@ -959,7 +975,10 @@ impl Editor {
 
         let tab_page = self.tab_view.append(&page);
         tab_page.set_title("Untitled");
+        let id = self.next_document_id.get();
+        self.next_document_id.set(id.saturating_add(1));
         let document = Rc::new(Document {
+            id,
             path: RefCell::new(path.map(Path::to_path_buf)),
             buffer,
             view,
@@ -1488,31 +1507,30 @@ impl Editor {
     }
 
     fn write_document(&self, document: &Document, path: &Path) {
+        if let Err(error) = self.write_document_result(document, path) {
+            self.show_error("Could not save file", &error);
+        }
+    }
+
+    fn write_document_result(&self, document: &Document, path: &Path) -> Result<(), String> {
         let start = document.buffer.start_iter();
         let end = document.buffer.end_iter();
         let text = document.buffer.text(&start, &end, true);
-        match std::fs::write(path, text.as_str()) {
-            Ok(()) => {
-                *document.path.borrow_mut() = Some(path.to_path_buf());
-                document.buffer.set_language(
-                    gsv::LanguageManager::default()
-                        .guess_language(Some(path.to_string_lossy().as_ref()), None)
-                        .as_ref(),
-                );
-                document.buffer.set_modified(false);
-                document.search_context.borrow_mut().take();
-                self.record_mtime(document, path);
-                self.remember_save_directory(path);
-                recent::add(path);
-                self.refresh_titles();
-            }
-            Err(error) => {
-                self.show_error(
-                    "Could not save file",
-                    &format!("{}: {error}", path.display()),
-                );
-            }
-        }
+        std::fs::write(path, text.as_str())
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        *document.path.borrow_mut() = Some(path.to_path_buf());
+        document.buffer.set_language(
+            gsv::LanguageManager::default()
+                .guess_language(Some(path.to_string_lossy().as_ref()), None)
+                .as_ref(),
+        );
+        document.buffer.set_modified(false);
+        document.search_context.borrow_mut().take();
+        self.record_mtime(document, path);
+        self.remember_save_directory(path);
+        recent::add(path);
+        self.refresh_titles();
+        Ok(())
     }
 
     fn close_current_tab(self: &Rc<Self>) {
